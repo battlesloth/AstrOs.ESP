@@ -294,6 +294,7 @@ speed 5 → 26.25 s (26.4 s), speed 5 / accel 1 → 26.89 s (26.84 s) — pass.
 17. **A channel's own release time** (T-010)
    - Set Right Pan (ch1) to 15000, sync, and run a scripted move at speed 0, accel 0.
    - Expected: after the sync, `Maestro module 1 release times: ch1 15000 ms; others 5000 ms`; then `Turning off servo 1 on module 1` ~15 s after the move's `Queueing servo command`, not at 5 s. The config's entry for ch1 ends `…:15000` in the `AstrOs RX: Read N bytes: '…'` line.
+   - Time from a scripted move as written, not a servo-test slider drag: on the 2026-11-30 joint bench (AstrOs.Server T-014) slider moves released 14.82 s and 4.82 s after the last *received* `SERVO_TEST`, the same ~0.18 s short on both channels, most likely because the drag's last commands were dropped on the way to the Maestro. Confirm here that a single scripted move releases at ~15 s.
 
 18. **Default channel unchanged** (T-010)
    - With ch1 at 15000, run a speed-0, accel-0 move on ch6 (left at the default 5000).
