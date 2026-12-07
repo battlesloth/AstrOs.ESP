@@ -48,12 +48,16 @@
 
   Update the header comment: the clamp is now only a safety net.
 - **Tests (TDD).**
-  - Every existing `NextServoTarget` and admission test must pass **unchanged**. This proves the rule is the same up to half the range.
+  - Every existing `NextServoTarget` and admission test with a min move of at most half the range must pass **unchanged**. This proves the rule is the same up to half the range.
+  - **Three existing tests change** (amended 2026-12-06, Jeff), because they test exactly what the Contract changes:
+    - `RandomCommands.ServoFieldBoundaries` (`astros_random_commands_tests.cpp`) refuses min move 41 on 20–100 and on 19–100, the old half bound. Both pairs move to the range: 80 valid and 81 refused on 20–100, 81 and 82 on 19–100.
+    - The `bigMove` case in `astros_random_span_admission_tests.cpp` expects `INVALID_SERVO_FIELDS` for min move 16 on 35–65, which is valid now. It becomes 31.
+    - `RandomEffects.NextServoTargetClampsToLimit` expects 50 on 40–60 with min move 30 to go up with no draw. That's an exact tie now, which draws, and the fields are invalid even under the new bound. Its no-draw case from 40 stays (the farther limit, 60); the tie moves into the new middle-band tests; its comment about the up check running first goes.
   - New `NextServoTarget` cases:
     - The middle band goes to the farther limit, from either side of the centre.
     - An exact tie goes up on one draw parity and down on the other.
     - With a min move past half, `current == minPos + minMove` goes **down** and `current == maxPos − minMove` goes **up**.
-    - In a seeded run with a min move past half, every move after the first is at least `minMove`.
+    - In a seeded run with a min move past half that **starts inside the range**, every move after the first is at least `minMove`. A normal move leaves at least `minMove` of room behind it, so it never lands in the middle band. A run that started outside the range could land there on its uniform first move, and make its second move shorter than `minMove`.
   - Admission accepts `minMove == range` and refuses `range + 1`.
 - **QA.**
   - In `random-span-events.md`, add a bench case: a span with min move 70 on 0–100, on a servo homed at 40 %, inside the middle band. Its first move goes to 100 %, the farther limit, and each later move is at least 70 %.
@@ -62,7 +66,7 @@
 ## Acceptance criteria
 
 - [ ] Admission accepts a min move up to the range and refuses one past it.
-- [ ] `NextServoTarget` follows the pinned Direction rule, and every existing test passes unchanged.
+- [ ] `NextServoTarget` follows the pinned Direction rule, and every existing test with a min move of at most half the range passes unchanged (the three named in Tests change).
 - [ ] § C carries the new bound and the pinned Direction text, the same as AstrOs.Server T-027's.
 - [ ] On the bench (human-gated): a min move 70 span on 0–100 from a 40 % home goes to 100 % first, then moves at least 70 % each time.
 
@@ -87,4 +91,9 @@
 
 <!-- Added when work STARTS, not at authoring time. Check off + commit as work proceeds. -->
 
-- [ ]
+- [ ] Admission: the three changed tests and `minMove == range` / `range + 1` (red), then the bound in `RandomServoFieldsValid` and its comment (green)
+- [ ] `NextServoTarget`: middle-band, tie, past-half boundary and seeded-run tests (red); `NextServoTargetClampsToLimit` reworked; then the new check order and header comment (green)
+- [ ] `.docs/protocol.md` § C: the bound and the pinned Direction bullet
+- [ ] QA: the min move 70 from a 40 % home case in `random-span-events.md` and in `release-regression.md`'s random-span section
+- [ ] Verification: `pio test -e test --filter "*random*"`, then the full suite; both board builds; § C diff against AstrOs.Server T-027's branch
+- [ ] Bench (human-gated, with the server's T-027 build), in the release regression
