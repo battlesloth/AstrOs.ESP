@@ -234,17 +234,22 @@ TEST(RandomCommands, ServoFieldBoundaries)
 {
     EXPECT_TRUE(RandomServoFieldsValid(ValidServo()));
 
+    // maxMove 0 (none), so only the minMove bound decides.
     auto cmd = ValidServo();
-    cmd.minMove = 40; // exactly half of the 20-100 range
+    cmd.maxMove = 0;
+    cmd.minMove = 41; // past half of the 20-100 range: the middle band goes to a limit (T-013)
     EXPECT_TRUE(RandomServoFieldsValid(cmd));
-    cmd.minMove = 41;
+    cmd.minMove = 80; // the whole range
+    EXPECT_TRUE(RandomServoFieldsValid(cmd));
+    cmd.minMove = 81;
     EXPECT_FALSE(RandomServoFieldsValid(cmd));
 
     cmd = ValidServo();
-    cmd.minPos = 19; // odd range of 81: half rounds down to 40
-    cmd.minMove = 40;
+    cmd.maxMove = 0;
+    cmd.minPos = 19; // odd range of 81
+    cmd.minMove = 81;
     EXPECT_TRUE(RandomServoFieldsValid(cmd));
-    cmd.minMove = 41;
+    cmd.minMove = 82;
     EXPECT_FALSE(RandomServoFieldsValid(cmd));
 
     cmd = ValidServo();

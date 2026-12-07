@@ -247,7 +247,8 @@ TEST(RandomSpanAdmission, ServoFieldsThatAreNotAllZeroButInvalidAreInvalid)
     EXPECT_EQ(BuildMaestroSpan(shortGap, ServoChannel(), 0).reject, SpanReject::INVALID_SERVO_FIELDS);
 
     RandomMaestroCommand bigMove = ServoCommand();
-    bigMove.minMove = 16; // more than half of 35-65
+    bigMove.maxMove = 0;  // none, so only the minMove bound decides
+    bigMove.minMove = 31; // more than the 35-65 range
     EXPECT_EQ(BuildMaestroSpan(bigMove, ServoChannel(), 0).reject, SpanReject::INVALID_SERVO_FIELDS);
 }
 
