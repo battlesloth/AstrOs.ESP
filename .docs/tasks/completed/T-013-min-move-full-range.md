@@ -1,7 +1,6 @@
 # T-013: Move to the farther limit when no direction has room for the min move
 
-<!-- File: .docs/tasks/T-013-min-move-full-range.md. Branch: feature/T-013-min-move-full-range. PR title: "T-013: Move to the farther limit when no direction has room for the min move".
-     Everything above "Implementation checklist" is written and committed BEFORE implementation code. -->
+<!-- File: .docs/tasks/completed/T-013-min-move-full-range.md (completed 2026-12-07; PR #69). Branch: feature/T-013-min-move-full-range. PR title: "T-013: Move to the farther limit when no direction has room for the min move". -->
 
 ## Context
 
@@ -65,10 +64,10 @@
 
 ## Acceptance criteria
 
-- [ ] Admission accepts a min move up to the range and refuses one past it.
-- [ ] `NextServoTarget` follows the pinned Direction rule, and every existing test with a min move of at most half the range passes unchanged (the three named in Tests change).
-- [ ] § C carries the new bound and the pinned Direction text, the same as AstrOs.Server T-027's.
-- [ ] On the bench (human-gated): a min move 70 span on 0–100 from a 40 % home goes to 100 % first, then moves at least 70 % each time.
+- [x] Admission accepts a min move up to the range and refuses one past it.
+- [x] `NextServoTarget` follows the pinned Direction rule, and every existing test with a min move of at most half the range passes unchanged (the three named in Tests change).
+- [x] § C carries the new bound and the pinned Direction text, the same as AstrOs.Server T-027's.
+- [x] On the bench (human-gated): a min move 70 span on 0–100 from a 40 % home goes to 100 % first, then moves at least 70 % each time. (2026-12-07, Jeff: ran on the ESP during AstrOs.Server T-027's QA walk and behaved as expected.)
 
 ## Out of scope
 
@@ -96,4 +95,4 @@
 - [x] `.docs/protocol.md` § C: the bound and the pinned Direction bullet
 - [x] QA: the min move 70 from a 40 % home case in `random-span-events.md` and in `release-regression.md`'s random-span section
 - [x] Verification: `pio test -e test -a "--gtest_filter=Random*"`, then the full suite; both board builds; § C diff against AstrOs.Server T-027's branch (2026-12-06: Random* 121/121, full 636/636; `metro_s3` and `lolin_d32_pro` build, no warnings from changed files; the § C diff from the server repo on `feature/T-027-min-move-full-range` prints nothing)
-- [ ] Bench (human-gated, with the server's T-027 build), in the release regression
+- [x] Bench (human-gated, with the server's T-027 build) (2026-12-07: passed during AstrOs.Server T-027's QA walk, Jeff, rather than waiting for the release regression; case 12 stays in the regression. Verification re-run on develop b7806f4 after PR #69 merged: Random* 121/121, full 636/636; `metro_s3` and `lolin_d32_pro` build, no warnings from the changed files; § C is identical to AstrOs.Server's `feature/T-027-min-move-full-range` (PR #153, open), and its develop gets the same text when that merges)
