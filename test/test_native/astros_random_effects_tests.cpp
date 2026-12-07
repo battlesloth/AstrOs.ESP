@@ -302,6 +302,10 @@ TEST(RandomEffects, NextServoTargetNoRoomGoesToFartherLimit)
     // Off-centre range 20-100, move 50-60: the band is 51..69, centred on 60.
     EXPECT_EQ(100, NextServoTarget(55, 20, 100, 50, 60, rand));
     EXPECT_EQ(20, NextServoTarget(65, 20, 100, 50, 60, rand));
+
+    // Odd range 0-99, move 60: the band is 40..59, with no tie at the centre.
+    EXPECT_EQ(99, NextServoTarget(49, 0, 99, 60, 0, rand)); // room up 50 > down 49
+    EXPECT_EQ(0, NextServoTarget(50, 0, 99, 60, 0, rand));  // room down 50 > up 49
 }
 
 // An exact tie draws once, by parity: the parity that moves up from a

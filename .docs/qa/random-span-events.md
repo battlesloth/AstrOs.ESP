@@ -224,7 +224,7 @@ Needs firmware with T-013 and AstrOs.Server with its T-027, which lets the dialo
 3. **Pass:**
    - `Random span started: Maestro M ch C servo, …`, then the first `Queueing servo command => 1|0|M|C|100|0|0`. The span starts at 40 % (39–41 % after the µs round trip), where neither direction has room for 70 %, and 100 % is the farther limit.
    - every later target is at least 70 % from the one before it, so the targets alternate between 0–30 % and 70–100 %.
-4. **Optional:** home at 70 %, then run the span again. The first target is 0 %: from 70 % only down has room for 70 %. A home at 50 % is a tie, so either limit passes.
+4. **Optional:** home at 70 % (1900 µs on a 500–2500 µs channel), then run the span again. The first target is 0 %: from 70 % only down has room for 70 %. On a channel where 70 % reads back as 71 %, the first target is 0 % or 1 %. A home at 50 % is a tie, so either limit passes.
 5. **Fail:** a first target anywhere but 100 %, or a later move under 70 %. `Random span skipped (invalid servo fields for Maestro M ch C): 6|…` and a still servo mean the controller runs firmware without T-013, which refuses a min move past half.
 
 ### Edge cases and negative checks

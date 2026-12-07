@@ -237,7 +237,7 @@ TEST(RandomCommands, ServoFieldBoundaries)
     // maxMove 0 (none), so only the minMove bound decides.
     auto cmd = ValidServo();
     cmd.maxMove = 0;
-    cmd.minMove = 41; // past half of the 20-100 range: the middle band goes to a limit (T-013)
+    cmd.minMove = 41; // past half of the 20-100 range: the no-room band goes to a limit (T-013)
     EXPECT_TRUE(RandomServoFieldsValid(cmd));
     cmd.minMove = 80; // the whole range
     EXPECT_TRUE(RandomServoFieldsValid(cmd));

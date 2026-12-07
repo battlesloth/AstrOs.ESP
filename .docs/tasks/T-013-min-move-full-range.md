@@ -95,5 +95,5 @@
 - [x] `NextServoTarget`: middle-band, tie, past-half boundary and seeded-run tests (red); `NextServoTargetClampsToLimit` reworked; then the new check order and header comment (green)
 - [x] `.docs/protocol.md` § C: the bound and the pinned Direction bullet
 - [x] QA: the min move 70 from a 40 % home case in `random-span-events.md` and in `release-regression.md`'s random-span section
-- [ ] Verification: `pio test -e test -a "--gtest_filter=Random*"`, then the full suite; both board builds; § C diff against AstrOs.Server T-027's branch
+- [x] Verification: `pio test -e test -a "--gtest_filter=Random*"`, then the full suite; both board builds; § C diff against AstrOs.Server T-027's branch (2026-12-06: Random* 121/121, full 636/636; `metro_s3` and `lolin_d32_pro` build, no warnings from changed files; the § C diff from the server repo on `feature/T-027-min-move-full-range` prints nothing)
 - [ ] Bench (human-gated, with the server's T-027 build), in the release regression
