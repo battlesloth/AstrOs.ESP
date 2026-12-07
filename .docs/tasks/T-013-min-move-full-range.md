@@ -92,7 +92,7 @@
 <!-- Added when work STARTS, not at authoring time. Check off + commit as work proceeds. -->
 
 - [x] Admission: the three changed tests and `minMove == range` / `range + 1` (red), then the bound in `RandomServoFieldsValid` and its comment (green)
-- [ ] `NextServoTarget`: middle-band, tie, past-half boundary and seeded-run tests (red); `NextServoTargetClampsToLimit` reworked; then the new check order and header comment (green)
+- [x] `NextServoTarget`: middle-band, tie, past-half boundary and seeded-run tests (red); `NextServoTargetClampsToLimit` reworked; then the new check order and header comment (green)
 - [ ] `.docs/protocol.md` § C: the bound and the pinned Direction bullet
 - [ ] QA: the min move 70 from a 40 % home case in `random-span-events.md` and in `release-regression.md`'s random-span section
 - [ ] Verification: `pio test -e test --filter "*random*"`, then the full suite; both board builds; § C diff against AstrOs.Server T-027's branch

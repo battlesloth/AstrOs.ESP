@@ -24,12 +24,15 @@ int UniformInt(int lo, int hi, const Rand32 &rand);
 // The next gap between changes: uniform over minGapMs..maxGapMs.
 int NextGapMs(int minGapMs, int maxGapMs, const Rand32 &rand);
 
-// The next servo target, in percent (§ C move rule):
+// The next servo target, in percent (§ C move rule), checked in this order:
 // - currentPct outside minPos..maxPos: a uniform position inside it (minMove ignored)
+// - neither direction has room for minMove (only when minMove > range / 2): the
+//   farther limit, with no size draw; a tie takes one draw and its parity picks
+// - only one direction has room for minMove: that one
 // - currentPct <= minPos + minMove: up; else >= maxPos - minMove: down; else the
 //   draw's parity picks
 // - size uniform over minMove..min(maxMove, room in that direction); maxMove 0 = no max
-// - the result is clamped to minPos..maxPos (reachable only when minMove > range / 2)
+// - the result is clamped to minPos..maxPos, a safety net § C-valid fields never reach
 // Inputs are § C percents (T-009 checks RandomServoFieldsValid before Start), so
 // the arithmetic isn't overflow-checked.
 int NextServoTarget(int currentPct, int minPos, int maxPos, int minMove, int maxMove, const Rand32 &rand);
