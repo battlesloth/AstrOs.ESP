@@ -7,6 +7,7 @@ The feature lands in three tasks:
 - **T-007, parsers.** Native tests only. Nothing dispatches types 6 and 7 yet; firmware skips them and keeps their delta.
 - **T-008, move math and span table.** Native tests only.
 - **T-009, runtime.** The random-effects task and the panic/reload hooks. Bench cases are added here.
+- **T-013, a min move up to the whole range.** Where neither direction has room for the min move, the servo goes to the farther limit. Native tests and bench case 12.
 
 ## Preconditions
 
@@ -36,7 +37,7 @@ The feature lands in three tasks:
 - **on every error**, the result's command names no real target (module and channel are -1)
 - servo-field boundaries (`RandomServoFieldsValid`):
   - `0 ≤ minPos < maxPos ≤ 100`, including extreme values that would overflow the range arithmetic
-  - `minMove` from 1 up to half the position range (even and odd ranges)
+  - `minMove` from 1 up to the whole position range, and not one past it (even and odd ranges; T-013)
   - `maxMove` from `minMove` up to the full range
   - `minGapMs ≥ 100`
   - speed and acceleration 0–255
@@ -62,8 +63,14 @@ Malformed commands aren't bench-tested at any stage. AstrOs.Server T-008 rounds 
   - in between, including the first positions past each forced band, the draw's parity picks the direction
   - the size is bounded by the room in that direction (`maxMove 0`), by `maxMove`, and by the room when it is smaller than `maxMove`
   - a position outside the range jumps to a uniform position inside it, ignoring `minMove`
-  - a move that would pass a limit stops at it (only reachable when `minMove` is more than half the range, which § C forbids)
+  - **a min move past half the range (T-013):**
+    - where neither direction has room for `minMove`, the move goes to the farther limit with no size draw, from either side of the centre and on an off-centre range
+    - an exact tie takes one draw, and its parity picks the limit, the same parity that picks the random direction
+    - `minPos + minMove` goes down and `maxPos − minMove` up, since only one direction has room
+    - at exactly half, the centre has room both ways (room equal to `minMove` counts), so it is forced up with no draw, as below half
+    - fields past § C (`minMove` more than the range) land on the farther limit, never outside it
   - 10,000 seeded moves for each of four configurations (including the exact half-range edge) stay in range, move at least `minMove` and at most `maxMove`
+  - 10,000 seeded moves for each of six past-half configurations (up to `minMove` equal to the range), each starting in the no-room band: the first move lands on a limit, every later one moves at least `minMove`, and none passes `maxMove`
 - **travel stretch:**
   - `MoveTravelMs` runs `WorstCaseTravelMs`'s Maestro model at the move's distance. It equals `WorstCaseTravelMs` at 3000 µs for every speed and acceleration (out-of-range values clamp the same way), and is linear at accel 0
   - with acceleration it isn't linear: the shape that never reaches the speed cap grows with √distance (200 µs at speed 0, accel 5 is 716 ms, where linear scaling gives 185), and the shape that does reach it keeps its full ramps; the two shapes meet at the boundary (within 1 ms after rounding up), and the boundary itself counts as the second shape
@@ -207,6 +214,18 @@ Since T-012 two Maestro spans no longer fill the servo queue in a normal build, 
      - The offset exists because the dispatcher waits each delay from when the previous command finished (`vTaskDelay`, at least 10 ms per command), and the span starts took that long with the console busy.
    - one `Random change dropped, … half full` line per span (each span logs only its first drop): the spans are asking for more than the queue tasks can run
 4. **Fail:** a scripted event 2 s late, a `Send … queue fail`, or a script that ends later than its end time plus the fixed offset.
+
+### 12. Min move past half the range (T-013)
+
+Needs firmware with T-013 and AstrOs.Server with its T-027, which lets the dialog save a min move past half.
+
+1. Set the servo channel's home to 40 % of its range (1300 µs on a 500–2500 µs channel), not inverted, and sync the config so the servo homes there.
+2. A servo span on that channel: positions 0–100 %, move 70 % with no max, gaps 1000–2000 ms, speed 0, 20 s. Run it.
+3. **Pass:**
+   - `Random span started: Maestro M ch C servo, …`, then the first `Queueing servo command => 1|0|M|C|100|0|0`. The span starts at 40 % (39–41 % after the µs round trip), where neither direction has room for 70 %, and 100 % is the farther limit.
+   - every later target is at least 70 % from the one before it, so the targets alternate between 0–30 % and 70–100 %.
+4. **Optional:** home at 70 %, then run the span again. The first target is 0 %: from 70 % only down has room for 70 %. A home at 50 % is a tie, so either limit passes.
+5. **Fail:** a first target anywhere but 100 %, or a later move under 70 %. `Random span skipped (invalid servo fields for Maestro M ch C): 6|…` and a still servo mean the controller runs firmware without T-013, which refuses a min move past half.
 
 ### Edge cases and negative checks
 

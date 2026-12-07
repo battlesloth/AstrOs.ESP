@@ -89,11 +89,11 @@ Cases from the table above. Use the RC build unless a case reads a per-command l
 
 ### v1.3.0
 
-**Since v1.2.2:** T-007–T-009 (random spans), T-010 (per-channel release), T-011 (verbose logs), T-012 (serial-channel drain).
+**Since v1.2.2:** T-007–T-009 (random spans), T-010 (per-channel release), T-011 (verbose logs), T-012 (serial-channel drain), T-013 (a random min move up to the whole range).
 
 **Unchanged since v1.2.2** (as of 801adfb; re-check at the RC): `AstrOsEspNow*`, `Ota*`, `AstrOsMessaging`, `AstrOsSerialProtocol`, `AnimationController`, `AstrOsAnimationEngine`, `I2cMaster`, `Pca9685`, `AstrOsDisplay`, `sdkconfig`, `platformio.ini`, partitions. So the full OTA and ESP-NOW plans are not re-run: blocks A and B cover them.
 
-**Server:** AstrOs.Server with T-014, which cases 17–19, 21 and 23 and steps A.2 and F.2 need.
+**Server:** AstrOs.Server with T-014, which cases 17–19, 21 and 23 and steps A.2 and F.2 need, and T-027, which random spans case 12 needs.
 
 | Block | Cases | Build | Result |
 |---|---|---|---|
@@ -103,11 +103,11 @@ Cases from the table above. Use the RC build unless a case reads a per-command l
 | C | Maestro 7c; random spans 6, 9 | verbose | |
 | D | Maestro 1, 2, 2b, 6, 9, 11, 22, 23 | RC | |
 | D | Maestro 3–5, 10, 12–19, 21 | verbose | |
-| D | Random spans 1–5b, 7, 8, 10, 11; `code-review-phase-c.md` § 2 | verbose | |
+| D | Random spans 1–5b, 7, 8, 10–12; `code-review-phase-c.md` § 2 | verbose | |
 | E | Overnight soak | RC | |
 | F | Rollback to v1.2.2 | RC → v1.2.2 → RC | |
 
-Maestro 17–23 are T-010's joint bench with AstrOs.Server T-014: passing them here closes T-010.
+Maestro 17–23 are T-010's joint bench with AstrOs.Server T-014: passing them here closes T-010. Random spans 12 is T-013's bench with AstrOs.Server T-027: passing it closes T-013.
 
 **Not covered** (Jeff, 2026-11-23: none of this hardware is available). The release notes must say so:
 - **`lolin_d32_pro`:** builds and ships, but isn't run on hardware.

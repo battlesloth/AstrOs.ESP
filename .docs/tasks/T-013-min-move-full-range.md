@@ -78,7 +78,7 @@
 
 ## Verification
 
-- **Native tests:** `pio test -e test --filter "*random*"` is green, then the full `pio test -e test`.
+- **Native tests:** `pio test -e test -a "--gtest_filter=Random*"` is green, then the full `pio test -e test`. (`--filter` matches test folders, and the only one is `test_native`, so `--filter "*random*"` collects nothing and passes.)
 - **§ C matches the server's copy.** Once AstrOs.Server T-027 has landed, this prints nothing: `diff <(sed -n '/^## C\./,/^## D\./p' .docs/protocol.md) <(sed -n '/^## C\./,/^## D\./p' ../AstrOs.Server/.docs/protocol.md)`.
 - **Bench, with the server's T-027 build:**
   1. Upload a script with a min move 70 span on 0–100.
@@ -94,6 +94,6 @@
 - [x] Admission: the three changed tests and `minMove == range` / `range + 1` (red), then the bound in `RandomServoFieldsValid` and its comment (green)
 - [x] `NextServoTarget`: middle-band, tie, past-half boundary and seeded-run tests (red); `NextServoTargetClampsToLimit` reworked; then the new check order and header comment (green)
 - [x] `.docs/protocol.md` § C: the bound and the pinned Direction bullet
-- [ ] QA: the min move 70 from a 40 % home case in `random-span-events.md` and in `release-regression.md`'s random-span section
-- [ ] Verification: `pio test -e test --filter "*random*"`, then the full suite; both board builds; § C diff against AstrOs.Server T-027's branch
+- [x] QA: the min move 70 from a 40 % home case in `random-span-events.md` and in `release-regression.md`'s random-span section
+- [ ] Verification: `pio test -e test -a "--gtest_filter=Random*"`, then the full suite; both board builds; § C diff against AstrOs.Server T-027's branch
 - [ ] Bench (human-gated, with the server's T-027 build), in the release regression
