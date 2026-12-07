@@ -298,11 +298,11 @@ When extending this table, **append**. Never renumber.
   - servo channels only:
     - `minGapMs ≥ 100`
     - `0 ≤ minPos < maxPos ≤ 100`
-    - `1 ≤ minMove ≤ (maxPos − minPos) / 2`
+    - `1 ≤ minMove ≤ maxPos − minPos`
     - `maxMove = 0`, or `minMove ≤ maxMove ≤ maxPos − minPos`
     - `0 ≤ speed, accel ≤ 255`
 - **Servo move rule** (firmware):
-  - **Direction:** if the current position ≤ `minPos + minMove`, move up. If it is ≥ `maxPos − minMove`, move down. Otherwise pick a random direction.
+  - **Direction:** room up is `maxPos − current` and room down is `current − minPos`. If neither has room for `minMove` (possible only when `minMove > (maxPos − minPos) / 2`), the move goes to the farther limit, `maxPos` or `minPos`, and a tie picks at random. That move is shorter than `minMove`, and the next one starts from the limit, where the whole range is room. Otherwise, if only one direction has room for `minMove`, the move takes it. Otherwise, if the current position ≤ `minPos + minMove`, move up; if it is ≥ `maxPos − minMove`, move down; otherwise pick a random direction.
   - **Size:** uniform between `minMove` and `min(maxMove, room left in that direction)`. With no max, the bound is the room left.
   - **Clamp:** the result is clamped to `[minPos, maxPos]`.
   - **Starting outside the range:** if the current position is outside `[minPos, maxPos]` at the start, the first move goes to a uniform random position inside the range.
