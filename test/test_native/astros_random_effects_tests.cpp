@@ -286,16 +286,114 @@ TEST(RandomEffects, NextServoTargetOutsideRangeJumpsInside)
     EXPECT_TRUE(draws.empty());
 }
 
-// Jeff's rule: a move that would pass a limit stops at it. With § C-valid fields
-// the size never exceeds the room; this needs minMove > range / 2, which leaves
-// no middle band. Positions within minMove of both limits are forced up (the up
-// check runs first) with less than minMove of room; a downward move always has
-// more than minMove of room. Here minMove 30 >= range 20, so every position is.
-TEST(RandomEffects, NextServoTargetClampsToLimit)
+// ---- Min move past half the range ----
+// Where neither direction has room for minMove (strictly between maxPos - minMove
+// and minPos + minMove), the move goes to the farther limit with no size draw.
+// Range 0-100, move 70: that band is 31..69.
+
+TEST(RandomEffects, NextServoTargetNoRoomGoesToFartherLimit)
 {
     Rand32 rand = NoDraws();
-    EXPECT_EQ(60, NextServoTarget(50, 40, 60, 30, 0, rand)); // size 30 > room 10
-    EXPECT_EQ(60, NextServoTarget(40, 40, 60, 30, 0, rand)); // size 30 > room 20
+    EXPECT_EQ(100, NextServoTarget(40, 0, 100, 70, 0, rand)); // room up 60 > down 40
+    EXPECT_EQ(100, NextServoTarget(31, 0, 100, 70, 0, rand));
+    EXPECT_EQ(0, NextServoTarget(60, 0, 100, 70, 0, rand)); // room down 60 > up 40
+    EXPECT_EQ(0, NextServoTarget(69, 0, 100, 70, 0, rand));
+
+    // Off-centre range 20-100, move 50-60: the band is 51..69, centred on 60.
+    EXPECT_EQ(100, NextServoTarget(55, 20, 100, 50, 60, rand));
+    EXPECT_EQ(20, NextServoTarget(65, 20, 100, 50, 60, rand));
+
+    // Odd range 0-99, move 60: the band is 40..59, with no tie at the centre.
+    EXPECT_EQ(99, NextServoTarget(49, 0, 99, 60, 0, rand)); // room up 50 > down 49
+    EXPECT_EQ(0, NextServoTarget(50, 0, 99, 60, 0, rand));  // room down 50 > up 49
+}
+
+// An exact tie draws once, by parity: the parity that moves up from a
+// both-ways middle position goes to maxPos.
+TEST(RandomEffects, NextServoTargetNoRoomTieDrawsLimit)
+{
+    std::deque<uint32_t> probe{0, 0};
+    Rand32 rand = Scripted(probe);
+    uint32_t up = NextServoTarget(50, 0, 100, 10, 0, rand) > 50 ? 0 : 1;
+    uint32_t down = 1 - up;
+
+    // Range 0-100, move 70, current 50: room 50 each way.
+    std::deque<uint32_t> draws{up, down, up + 2, down + 2};
+    rand = Scripted(draws);
+    EXPECT_EQ(100, NextServoTarget(50, 0, 100, 70, 0, rand));
+    EXPECT_EQ(0, NextServoTarget(50, 0, 100, 70, 0, rand));
+    EXPECT_EQ(100, NextServoTarget(50, 0, 100, 70, 0, rand)); // parity, not magnitude
+    EXPECT_EQ(0, NextServoTarget(50, 0, 100, 70, 0, rand));
+    EXPECT_TRUE(draws.empty());
+}
+
+// At exactly half, room equal to minMove is room: the centre fits both ways, so it
+// takes the forced-up rule with no direction draw, as below half.
+TEST(RandomEffects, NextServoTargetExactlyHalfCentreFitsBothWays)
+{
+    Rand32 rand = NoDraws();
+    EXPECT_EQ(100, NextServoTarget(60, 20, 100, 40, 0, rand)); // room 40 each way
+    EXPECT_EQ(60, NextServoTarget(50, 40, 60, 10, 0, rand));   // room 10 each way
+}
+
+// Past half, a boundary position has room only away from the nearer limit.
+TEST(RandomEffects, NextServoTargetPastHalfBoundariesTakeTheRoom)
+{
+    Rand32 rand = NoDraws();
+    EXPECT_EQ(0, NextServoTarget(70, 0, 100, 70, 0, rand));   // minPos + minMove: room down 70, up 30
+    EXPECT_EQ(100, NextServoTarget(30, 0, 100, 70, 0, rand)); // maxPos - minMove: room up 70, down 30
+}
+
+// Fields past § C (minMove 30 > range 20) leave no room anywhere, so every
+// position goes to the farther limit and the result stays in range.
+TEST(RandomEffects, NextServoTargetMinMovePastRangeLandsOnLimit)
+{
+    Rand32 rand = NoDraws();
+    EXPECT_EQ(60, NextServoTarget(40, 40, 60, 30, 0, rand)); // room up 20, down 0
+    EXPECT_EQ(40, NextServoTarget(60, 40, 60, 30, 0, rand)); // room down 20, up 0
+}
+
+// A normal move leaves at least minMove of room behind it, so it never lands in
+// the no-room band: from a start inside the range, only the first move can be
+// shorter than minMove. Each run starts in the band.
+TEST(RandomEffects, NextServoTargetPastHalfPropertyHolds)
+{
+    struct Config
+    {
+        int minPos, maxPos, minMove, maxMove, start;
+    };
+    const Config configs[] = {{0, 100, 70, 0, 40}, {0, 100, 70, 90, 50}, {20, 100, 50, 0, 60},
+                              {40, 60, 20, 0, 50}, {0, 100, 100, 0, 30}, {0, 100, 51, 0, 50}};
+
+    for (const Config &c : configs)
+    {
+        std::mt19937 gen(20261203);
+        Rand32 seeded = [&gen]() -> uint32_t { return gen(); };
+        int current = c.start;
+        for (int i = 0; i < 10000; i++)
+        {
+            int next = NextServoTarget(current, c.minPos, c.maxPos, c.minMove, c.maxMove, seeded);
+            int move = std::abs(next - current);
+            ASSERT_GE(next, c.minPos) << "config " << c.minPos << "-" << c.maxPos << "/" << c.minMove << " step " << i;
+            ASSERT_LE(next, c.maxPos) << "config " << c.minPos << "-" << c.maxPos << "/" << c.minMove << " step " << i;
+            if (i == 0)
+            {
+                ASSERT_TRUE(next == c.minPos || next == c.maxPos)
+                    << "config " << c.minPos << "-" << c.maxPos << "/" << c.minMove << " first move to " << next;
+            }
+            else
+            {
+                ASSERT_GE(move, c.minMove) << "config " << c.minPos << "-" << c.maxPos << "/" << c.minMove << " step "
+                                           << i << " from " << current;
+            }
+            if (c.maxMove != 0)
+            {
+                ASSERT_LE(move, c.maxMove)
+                    << "config " << c.minPos << "-" << c.maxPos << "/" << c.minMove << " step " << i;
+            }
+            current = next;
+        }
+    }
 }
 
 TEST(RandomEffects, NextServoTargetPropertyHolds)

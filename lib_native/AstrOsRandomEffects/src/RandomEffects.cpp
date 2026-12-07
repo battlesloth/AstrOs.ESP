@@ -35,6 +35,12 @@ namespace
         return a.type == b.type && a.module == b.module && a.channel == b.channel;
     }
 
+    // One draw; its parity picks a servo direction (§ C), odd for up.
+    bool DrawUp(const Rand32 &rand)
+    {
+        return (rand() & 1) != 0;
+    }
+
     // Wrap-safe uint32 ms comparisons, valid while the times are < 2^31 ms apart.
     bool AtOrAfter(uint32_t a, uint32_t b)
     {
@@ -72,8 +78,24 @@ int NextServoTarget(int currentPct, int minPos, int maxPos, int minMove, int max
         return UniformInt(minPos, maxPos, rand);
     }
 
+    int roomUp = maxPos - currentPct;
+    int roomDown = currentPct - minPos;
+    bool upFits = roomUp >= minMove;
+    bool downFits = roomDown >= minMove;
+
+    if (!upFits && !downFits)
+    {
+        // A move shorter than minMove; the next one starts from the limit.
+        bool toMax = roomUp != roomDown ? roomUp > roomDown : DrawUp(rand);
+        return toMax ? maxPos : minPos;
+    }
+
     bool up;
-    if (currentPct <= minPos + minMove)
+    if (upFits != downFits)
+    {
+        up = upFits;
+    }
+    else if (currentPct <= minPos + minMove)
     {
         up = true;
     }
@@ -83,10 +105,10 @@ int NextServoTarget(int currentPct, int minPos, int maxPos, int minMove, int max
     }
     else
     {
-        up = (rand() & 1) != 0;
+        up = DrawUp(rand);
     }
 
-    int room = up ? maxPos - currentPct : currentPct - minPos;
+    int room = up ? roomUp : roomDown;
     int largest = maxMove == 0 ? room : std::min(maxMove, room);
     int size = UniformInt(minMove, largest, rand);
 

@@ -188,8 +188,9 @@ bool RandomServoFieldsValid(const RandomMaestroCommand &cmd)
 
     int range = cmd.maxPos - cmd.minPos;
 
-    // minMove <= range / 2 is 2 * minMove <= range for integers, without the overflow.
-    bool moveValid = cmd.minMove >= 1 && cmd.minMove <= range / 2 &&
+    // Up to the whole range: where neither direction has room, the move goes to the
+    // farther limit (NextServoTarget).
+    bool moveValid = cmd.minMove >= 1 && cmd.minMove <= range &&
                      (cmd.maxMove == 0 || (cmd.maxMove >= cmd.minMove && cmd.maxMove <= range));
 
     return moveValid && cmd.minGapMs >= MIN_SERVO_GAP_MS && InMotionRange(cmd.speed) && InMotionRange(cmd.acceleration);
