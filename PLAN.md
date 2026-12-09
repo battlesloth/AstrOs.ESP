@@ -4,11 +4,11 @@ Workflow rules: `CLAUDE.md` (Workflow section). Rationale and templates: `.docs/
 
 ## Status
 
-Active:  Per-channel servo release time (cross-repo with AstrOs.Server) — T-010. Random span events' firmware side is done (T-007–T-009, T-013); the server's scripter UI for it (AstrOs.Server T-010, T-021–T-025) is next there
-Now:     No firmware task in progress. T-013 complete (PR #69, 2026-12-06; its bench, `random-span-events.md` case 12, passed 2026-12-07 during AstrOs.Server T-027's QA walk, Jeff). T-012 complete (PR #68, 2026-11-25). T-010 merged (PR #66, 2026-11-23); its joint bench with AstrOs.Server T-014 ran 2026-11-30 on `1.3.0-dev.177` (8-field entries on the wire, `ch1 15000 ms; others 5000 ms`, per-channel release on slider moves); the formal Maestro 17–23 run is in the release regression. v1.3.0 is held (Jeff, 2026-11-22) for the release regression, and (Jeff, 2026-11-27) until the server's random-span UI is done, since building it may turn up firmware changes. AstrOs.Server T-013 and T-017 merged 2026-11-27
-Next:    On the server: T-027's PR #153 (closed out on its branch), then the timeline event layers T-028 → T-030 (its random-span UI T-010, T-021–T-025 and per-channel release T-014, T-015 have merged). Then v1.3.0-RC.1 (`develop` → `main`) → release regression (`.docs/qa/release-regression.md`; includes T-010's joint bench and the random-span end-to-end bench) → release v1.3.0. Any firmware change the span UI turns up lands before RC.1. Release notes must cover the setting, the upgrade order (server → flash 1.3.0 → sync) and the rollback hazard (a 1.3.0-synced board rolled back to 1.2.x drops its Maestro channels), that a second device on a Maestro's serial channel is best effort (T-012: an HCR there can miss sounds while a slider is dragged), and the untested hardware (`lolin_d32_pro`, linear actuators, Kangaroo)
-Blocked: v1.3.0 waits on AstrOs.Server's T-027 (PR #153) and the release regression, which waits for AstrOs.Server T-030, the last of its timeline event layers T-028–T-030 (Jeff, 2026-12-06)
-Last:    2026-12-07 — T-013 complete (PR #69; bench during AstrOs.Server T-027's QA walk, Jeff); 2026-12-06 — T-013 implemented and reviewed (three old tests that tested the half bound changed, Jeff); the release regression now also waits for AstrOs.Server T-030 (Jeff); 2026-12-03 — T-013 authored (a min move up to the full range; in the middle band a servo goes to the farther limit; from AstrOs.Server's T-022 QA walk, Jeff); 2026-11-27 — v1.3.0 now also held for the server's random-span UI (Jeff); 2026-11-25 — T-012 complete (PR #68); 2026-11-23 — T-010 merged (PR #66); 2026-11-22 — T-011 complete (PR #67)
+Active:  Random span speed range (with AstrOs.Server T-032), T-014: the last change before v1.3.0 (Jeff, 2026-12-09). Random span events' firmware side (T-007–T-009, T-013) and the server's scripter UI are done. Per-channel servo release time (T-010) waits on its formal run in the release regression
+Now:     No firmware task in progress. T-014 is written and waits on Jeff's review of the plan (2026-12-09). T-013 is complete (PR #69; its bench passed 2026-12-07). T-010 is merged (PR #66); its joint bench ran 2026-11-30, and the formal Maestro 17–23 run is in the release regression. v1.3.0 is held for the release regression (Jeff, 2026-11-22)
+Next:    T-014 → AstrOs.Server T-032 (its QA walk carries T-014's bench, case 13). Then v1.3.0-RC.1 (`develop` → `main`) → release regression (`.docs/qa/release-regression.md`; includes T-010's joint bench and the random-span end-to-end bench) → release v1.3.0. Any firmware change the span UI turns up lands before RC.1. Release notes must cover the setting, the upgrade order (server → flash 1.3.0 → sync) and the rollback hazard (a 1.3.0-synced board rolled back to 1.2.x drops its Maestro channels), that a second device on a Maestro's serial channel is best effort (T-012: an HCR there can miss sounds while a slider is dragged), and the untested hardware (`lolin_d32_pro`, linear actuators, Kangaroo)
+Blocked: v1.3.0 waits on T-014, AstrOs.Server T-032 and the release regression (Jeff, 2026-12-09: the speed range is the last change before the release). The server's timeline event layers are all merged (T-030, PR #156)
+Last:    2026-12-09 — T-014 authored (each random servo move draws its own speed from a range; acceleration 0; type 6 to 14 fields; Jeff); 2026-12-07 — T-013 complete (PR #69; bench during AstrOs.Server T-027's QA walk, Jeff); 2026-12-06 — T-013 implemented and reviewed (three old tests that tested the half bound changed, Jeff); the release regression now also waits for AstrOs.Server T-030 (Jeff); 2026-12-03 — T-013 authored (a min move up to the full range; in the middle band a servo goes to the farther limit; from AstrOs.Server's T-022 QA walk, Jeff); 2026-11-27 — v1.3.0 now also held for the server's random-span UI (Jeff); 2026-11-25 — T-012 complete (PR #68); 2026-11-23 — T-010 merged (PR #66); 2026-11-22 — T-011 complete (PR #67)
 
 ## Random span events
 
@@ -18,6 +18,21 @@ Spec: AstrOs.Server `.docs/specs/20261022-0748-random-span-events-design.md` · 
 - [x] **T-008** — Random span math and span table (pure) (`.docs/tasks/completed/T-008-random-effects-math.md`) — done 2026-10-23
 - [x] **T-009** — Run random spans on the controller (`.docs/tasks/completed/T-009-random-effects-task.md`) — done 2026-11-22 (merged PR #65 2026-10-31; bench 2026-11-22)
 - [x] **T-013** — Move to the farther limit when no direction has room for the min move (`.docs/tasks/completed/T-013-min-move-full-range.md`) — done 2026-12-07 (merged PR #69 2026-12-06; bench 2026-12-07, with AstrOs.Server T-027)
+
+## Random span speed range
+
+Spec: AstrOs.Server `.docs/specs/20261209-0745-random-span-speed-range-design.md` (approved by Jeff, 2026-12-09) · wire format: `.docs/protocol.md` § C (identical in both repos) · server side: AstrOs.Server `PLAN.md` § Random span speed range (its T-032, which also lists the review focus for both tasks)
+
+**What changes:**
+- A random servo span carries a speed range, and each move draws its own speed from it. Both the move and the gap's travel estimate use the drawn speed. The use: R2's holoprojectors wander more naturally (Jeff).
+- Type 6 grows to 14 fields, `…|maxMove|minSpeed|maxSpeed|accel`. The server always sends acceleration as 0.
+- The speed rule: `minSpeed = maxSpeed = 0` (unlimited), or `1 ≤ minSpeed ≤ maxSpeed ≤ 255`.
+
+**Rules:**
+- Both tasks land before v1.3.0-RC.1. There's no version gate, because no release carries type 6.
+- Re-upload every script after flashing T-014. A script uploaded earlier holds 13-field type-6 commands, which T-014 logs and skips (`FIELD_COUNT`).
+
+- [ ] **T-014** — Draw each random servo move's speed from a range (`.docs/tasks/T-014-random-speed-range.md`) — first, then AstrOs.Server T-032. Its bench (QA case 13) runs in T-032's QA walk
 
 ## Per-channel servo release time
 
