@@ -24,7 +24,7 @@ What to run on hardware before cutting a release. The steps live in the feature 
 | Changed | Run |
 |---|---|
 | `MaestroModule`, `AstrOsServoUtils`, the servo-config parser, the serial-channel tasks | `maestro-servo-release.md`, all cases |
-| `AstrOsRandomEffects`, `RandomEffectsController` | `random-span-events.md`, all bench cases |
+| `AstrOsRandomEffects`, `RandomEffectsController`, `RandomCommands` (`AstrOsAnimationCommands`) | `random-span-events.md`, all bench cases |
 | Dispatch loop, `AnimationController`, `AstrOsAnimationEngine` | `code-review-phase-c.md` § 2; `random-span-events.md` case 11 |
 | `GpioModule` | `random-span-events.md` cases 1 and 11 |
 | `I2cModule`, `I2cMaster`, display | `code-review-phase-c.md` §§ 1, 3 |
@@ -93,7 +93,7 @@ Cases from the table above. Use the RC build unless a case reads a per-command l
 
 **Unchanged since v1.2.2** (as of 801adfb; re-check at the RC): `AstrOsEspNow*`, `Ota*`, `AstrOsMessaging`, `AstrOsSerialProtocol`, `AnimationController`, `AstrOsAnimationEngine`, `I2cMaster`, `Pca9685`, `AstrOsDisplay`, `sdkconfig`, `platformio.ini`, partitions. So the full OTA and ESP-NOW plans are not re-run: blocks A and B cover them.
 
-**Server:** AstrOs.Server with T-014, which cases 17–19, 21 and 23 and steps A.2 and F.2 need, T-027, which random spans case 12 needs, and T-032, which every Maestro random-spans case needs on this firmware and case 13 tests (re-upload every script after flashing: this firmware's T-014 refuses the old 13-field type 6).
+**Server:** AstrOs.Server with T-014, which cases 17–19, 21 and 23 and steps A.2 and F.2 need, T-027, which random spans case 12 needs, and T-032, which every Maestro random-spans case needs on this firmware and case 13 tests. Re-upload every script after flashing: this firmware (ESP T-014) refuses the old 13-field type 6.
 
 | Block | Cases | Build | Result |
 |---|---|---|---|

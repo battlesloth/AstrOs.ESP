@@ -423,6 +423,20 @@ TEST(RandomCommands, DigitalZerosParseButFailServoCheck)
 
 // ---------------- RandomParseErrorName ----------------
 
+TEST(RandomCommands, ParserLeavesTheSpeedRuleToTheServoCheck)
+{
+    // Like the other servo fields, the speed pair is checked only by
+    // RandomServoFieldsValid: a digital channel's span must still parse.
+    const char *pairs[] = {"0|50", "50|0", "60|20", "1|256", "-1|5"};
+    for (const char *p : pairs)
+    {
+        std::string val = std::string("6|0|0|3|14000|400|2000|20|100|15|60|") + p + "|0";
+        auto result = ParseRandomMaestroCommand(val);
+        ASSERT_EQ(RandomParseError::NONE, result.error) << val;
+        EXPECT_FALSE(RandomServoFieldsValid(result.cmd)) << val;
+    }
+}
+
 TEST(RandomCommands, ParseErrorNamesAreDistinct)
 {
     const RandomParseError errors[] = {RandomParseError::NONE, RandomParseError::FIELD_COUNT,
@@ -470,6 +484,26 @@ TEST(RandomCommands, EngineHandsOffRandomCommandsWithDelta)
     EXPECT_EQ(MODULE_TYPE::MAESTRO_RANDOM, first.command->type);
     EXPECT_EQ(1500, first.delayMs);
     EXPECT_EQ(RandomParseError::NONE, ParseRandomMaestroCommand(first.command->val).error);
+
+    auto second = AstrOsAnimationEngine::getNextCommand(events);
+    ASSERT_NE(nullptr, second.command);
+    EXPECT_EQ(MODULE_TYPE::GPIO_RANDOM, second.command->type);
+    EXPECT_EQ(250, second.delayMs);
+    EXPECT_EQ(RandomParseError::NONE, ParseRandomGpioCommand(second.command->val).error);
+}
+
+TEST(RandomCommands, EngineKeepsAThirteenFieldSpansDeltaAndTheRestOfTheScript)
+{
+    // A script uploaded before T-014: the span itself is skipped (FIELD_COUNT), but
+    // its delta still applies and the next command plays on time.
+    auto events =
+        AstrOsAnimationEngine::parseAnimationScript("6|1500|1|3|14000|400|2000|20|100|15|60|7|9;7|250|2|9000|50|400");
+
+    auto first = AstrOsAnimationEngine::getNextCommand(events);
+    ASSERT_NE(nullptr, first.command);
+    EXPECT_EQ(MODULE_TYPE::MAESTRO_RANDOM, first.command->type);
+    EXPECT_EQ(1500, first.delayMs);
+    EXPECT_EQ(RandomParseError::FIELD_COUNT, ParseRandomMaestroCommand(first.command->val).error);
 
     auto second = AstrOsAnimationEngine::getNextCommand(events);
     ASSERT_NE(nullptr, second.command);

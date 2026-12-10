@@ -62,7 +62,8 @@ namespace
         return s;
     }
 
-    // A servo span with a fixed gap, speed/accel 0 and a 2000 us channel.
+    // A servo span with a fixed gap, min and max speed 0 (unlimited), accel 0 and a
+    // 2000 us channel.
     SpanStart Servo(SpanKey key, uint32_t startMs, int spanMs, int gapMs, int minPos, int maxPos, int minMove,
                     int maxMove, int initialPct)
     {
@@ -873,7 +874,7 @@ TEST(RandomEffects, TableServoDrawsDirectionSizeThenGap)
     Rand32 probeRand = Scripted(probe);
     uint32_t up = NextServoTarget(50, 0, 100, 10, 0, probeRand) > 50 ? 0 : 1;
 
-    // Up by 10 + 5; gap 200 + 300. Travel (300 us at speed 0) is 48 ms, so the gap wins.
+    // Up by 10 + 5; gap 200 + 300. Travel (301 us at speed 0) is 48 ms, so the gap wins.
     std::deque<uint32_t> draws{up, 5, 300};
     RandomSpanTable table(4, Scripted(draws));
     SpanStart s = Servo(MAESTRO_KEY, 1000, 200000, 200, 0, 100, 10, 0, 50);
@@ -924,14 +925,27 @@ TEST(RandomEffects, TableServoDrawsDirectionSizeSpeedThenGap)
     EXPECT_EQ(static_cast<uint32_t>(MoveTravelMs(301, 20, 0)), slowTable.MsUntilNext(1000));
     EXPECT_EQ(602u, slowTable.MsUntilNext(1000));
     EXPECT_TRUE(slow.empty());
+
+    // The top of the range: draw 40 is 20 + 40 = 60, which travels in
+    // ceil(40 * 301 / 60) = 201 ms, so the gap draw wins.
+    std::deque<uint32_t> fast{up, 5, 40, 300};
+    RandomSpanTable fastTable(4, Scripted(fast));
+    ASSERT_TRUE(fastTable.Start(s));
+
+    auto fastChanges = CollectAt(fastTable, 1000);
+    ASSERT_EQ(1u, fastChanges.size());
+    EXPECT_EQ(60, fastChanges[0].speed);
+    EXPECT_EQ(500u, fastTable.MsUntilNext(1000));
+    EXPECT_TRUE(fast.empty());
 }
 
-// A drawn speed of 1 stretches the gap to the travel at speed 1, not the gap draw.
+// A slow drawn speed stretches the fixed 100 ms gap to the travel at that speed.
 TEST(RandomEffects, TableServoSlowDrawStretchesGap)
 {
     // Range 10-90, move 40-none, from 10 forced up: size draw 40 -> 80 % -> 1601 us.
-    // Speed draw 0 -> 1. Fixed 100 ms gap, so no gap draw.
-    std::deque<uint32_t> draws{40, 0};
+    // Speed draw 1 -> 2 on a 1-60 range (not the min, so travel at minSpeed would
+    // show). Fixed 100 ms gap, so no gap draw.
+    std::deque<uint32_t> draws{40, 1};
     RandomSpanTable table(4, Scripted(draws));
     SpanStart s = Servo(MAESTRO_KEY, 1000, 200000, 100, 10, 90, 40, 0, 10);
     s.minSpeed = 1;
@@ -941,9 +955,9 @@ TEST(RandomEffects, TableServoSlowDrawStretchesGap)
     auto changes = CollectAt(table, 1000);
     ASSERT_EQ(1u, changes.size());
     ASSERT_EQ(90, changes[0].targetPct);
-    EXPECT_EQ(1, changes[0].speed);
-    EXPECT_EQ(static_cast<uint32_t>(MoveTravelMs(1601, 1, 0)), table.MsUntilNext(1000));
-    EXPECT_EQ(64040u, table.MsUntilNext(1000));
+    EXPECT_EQ(2, changes[0].speed);
+    EXPECT_EQ(static_cast<uint32_t>(MoveTravelMs(1601, 2, 0)), table.MsUntilNext(1000));
+    EXPECT_EQ(32020u, table.MsUntilNext(1000));
     EXPECT_TRUE(draws.empty());
 }
 

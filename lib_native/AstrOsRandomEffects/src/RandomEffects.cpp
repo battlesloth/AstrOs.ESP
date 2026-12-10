@@ -223,7 +223,8 @@ void RandomSpanTable::Collect(uint32_t nowMs, std::vector<SpanChange> &out)
         if (span.isServo)
         {
             // Draw order (§ C): target, then speed, then gap. Min = Max draws nothing
-            // (UniformInt), so a fixed-speed span keeps its random sequence.
+            // (UniformInt), so a fixed speed adds no draw: the span draws only
+            // direction, size and gap.
             int target = NextServoTarget(e.currentPct, span.minPos, span.maxPos, span.minMove, span.maxMove, rng_);
             int speed = UniformInt(span.minSpeed, span.maxSpeed, rng_);
             // + 1: GetRelativeRequestedPosition truncates each endpoint in double

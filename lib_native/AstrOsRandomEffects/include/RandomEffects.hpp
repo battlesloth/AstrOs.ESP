@@ -57,8 +57,9 @@ struct SpanKey
 // of the other kind are zero: Start copies all of them. Start checks only the
 // all-span gap rules. Everything else is trusted to the caller (T-009):
 // - servo fields are § C-valid (RandomServoFieldsValid, which also requires
-//   minGapMs >= 100 for a servo, and minSpeed = maxSpeed = 0 or
-//   1 <= minSpeed <= maxSpeed <= 255)
+//   minGapMs >= 100 for a servo). Collect relies on the speed pair among them:
+//   minSpeed = maxSpeed = 0, or 1 <= minSpeed <= maxSpeed <= 255 (UniformInt would
+//   quietly use minSpeed for a reversed pair, and could draw 0 from a (0, n) one)
 // - isServo only with MAESTRO_RANDOM
 // - rangeUs > 0 (<= 0 disables the travel stretch)
 // - initialPct 0-100
@@ -75,7 +76,7 @@ struct SpanStart
     int maxPos;
     int minMove;
     int maxMove;  // 0 = no max
-    int minSpeed; // each move draws its speed from [minSpeed, maxSpeed] (Collect)
+    int minSpeed; // each move's speed is uniform in [minSpeed, maxSpeed], no draw when equal; 0 and 0 = unlimited
     int maxSpeed;
     int acceleration;
     int rangeUs;    // channel maxPos - minPos in us, for the travel stretch
@@ -95,7 +96,7 @@ struct SpanChange
     bool isServo;
     int targetPct;
     bool level;
-    int speed; // servo: this move's speed, drawn from the span's [minSpeed, maxSpeed]
+    int speed; // servo: this move's speed, from the span's [minSpeed, maxSpeed]; 0 = unlimited
     int acceleration;
     uint32_t deadlineMs; // the span's end (startMs + spanMs); the sender re-checks it (SpanChangeExpired)
 };

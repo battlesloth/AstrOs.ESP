@@ -31,7 +31,7 @@ struct RandomMaestroCommand
     int maxPos;
     int minMove;
     int maxMove;  // 0 = no max (the same as maxPos - minPos)
-    int minSpeed; // each move draws its speed from [minSpeed, maxSpeed]; 0 and 0 = unlimited
+    int minSpeed; // each move's speed is uniform in [minSpeed, maxSpeed], no draw when equal; 0 and 0 = unlimited
     int maxSpeed;
     int acceleration;
 };

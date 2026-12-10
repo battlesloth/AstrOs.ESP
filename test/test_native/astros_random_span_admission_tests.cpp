@@ -40,7 +40,8 @@ namespace
         return ch;
     }
 
-    // Every field distinct, so a swapped copy shows.
+    // Every field distinct except minSpeed = maxSpeed (a fixed speed), so a swapped
+    // copy shows; ServoChannelCopiesTheSpeedRange covers a swapped speed pair.
     RandomMaestroCommand ServoCommand()
     {
         RandomMaestroCommand cmd{};
@@ -246,6 +247,17 @@ TEST(RandomSpanAdmission, DigitalChannelWithOnlyMaxSpeedFlagsTheMismatch)
     ASSERT_EQ(r.reject, SpanReject::NONE);
     EXPECT_TRUE(r.servoFieldsOnDigital);
     EXPECT_FALSE(r.start.isServo);
+    ExpectNoServoFields(r.start);
+}
+
+TEST(RandomSpanAdmission, DigitalChannelWithAnEqualSpeedPairFlagsTheMismatch)
+{
+    RandomMaestroCommand cmd = DigitalCommand();
+    cmd.minSpeed = cmd.maxSpeed = 40;
+
+    SpanBuildResult r = BuildMaestroSpan(cmd, DigitalChannel(500), 0);
+    ASSERT_EQ(r.reject, SpanReject::NONE);
+    EXPECT_TRUE(r.servoFieldsOnDigital);
     ExpectNoServoFields(r.start);
 }
 
