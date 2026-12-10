@@ -53,7 +53,7 @@ namespace
         cmd.maxPos = 65;
         cmd.minMove = 2;
         cmd.maxMove = 8;
-        cmd.speed = 10;
+        cmd.minSpeed = cmd.maxSpeed = 10;
         cmd.acceleration = 3;
         return cmd;
     }
@@ -93,7 +93,8 @@ namespace
         EXPECT_EQ(s.maxPos, 0);
         EXPECT_EQ(s.minMove, 0);
         EXPECT_EQ(s.maxMove, 0);
-        EXPECT_EQ(s.speed, 0);
+        EXPECT_EQ(s.minSpeed, 0);
+        EXPECT_EQ(s.maxSpeed, 0);
         EXPECT_EQ(s.acceleration, 0);
         EXPECT_EQ(s.rangeUs, 0);
         EXPECT_EQ(s.initialPct, 0);
@@ -149,7 +150,8 @@ TEST(RandomSpanAdmission, ServoChannelBuildsAServoStart)
     EXPECT_EQ(r.start.maxPos, 65);
     EXPECT_EQ(r.start.minMove, 2);
     EXPECT_EQ(r.start.maxMove, 8);
-    EXPECT_EQ(r.start.speed, 10);
+    EXPECT_EQ(r.start.minSpeed, 10);
+    EXPECT_EQ(r.start.maxSpeed, 10);
     EXPECT_EQ(r.start.acceleration, 3);
     EXPECT_EQ(r.start.rangeUs, 1000);
     EXPECT_EQ(r.start.initialPct, 50);
@@ -220,6 +222,33 @@ TEST(RandomSpanAdmission, DigitalChannelNeedsNoRange)
     EXPECT_EQ(BuildMaestroSpan(DigitalCommand(), ch, 0).reject, SpanReject::NONE);
 }
 
+TEST(RandomSpanAdmission, ServoChannelCopiesTheSpeedRange)
+{
+    // Distinct values, so a swapped or duplicated copy shows (T-014).
+    RandomMaestroCommand cmd = ServoCommand();
+    cmd.minSpeed = 20;
+    cmd.maxSpeed = 60;
+    cmd.acceleration = 7;
+
+    SpanBuildResult r = BuildMaestroSpan(cmd, ServoChannel(), 0);
+    ASSERT_EQ(r.reject, SpanReject::NONE);
+    EXPECT_EQ(r.start.minSpeed, 20);
+    EXPECT_EQ(r.start.maxSpeed, 60);
+    EXPECT_EQ(r.start.acceleration, 7);
+}
+
+TEST(RandomSpanAdmission, DigitalChannelWithOnlyMaxSpeedFlagsTheMismatch)
+{
+    RandomMaestroCommand cmd = DigitalCommand();
+    cmd.maxSpeed = 40;
+
+    SpanBuildResult r = BuildMaestroSpan(cmd, DigitalChannel(500), 0);
+    ASSERT_EQ(r.reject, SpanReject::NONE);
+    EXPECT_TRUE(r.servoFieldsOnDigital);
+    EXPECT_FALSE(r.start.isServo);
+    ExpectNoServoFields(r.start);
+}
+
 TEST(RandomSpanAdmission, DigitalSpanForAServoChannelIsAConfigMismatch)
 {
     // The server thinks the channel is digital: positions and moves all 0.
@@ -227,7 +256,7 @@ TEST(RandomSpanAdmission, DigitalSpanForAServoChannelIsAConfigMismatch)
 
     // Only positions and moves decide it; speed and acceleration don't.
     RandomMaestroCommand withSpeed = DigitalCommand(10000, 200, 400);
-    withSpeed.speed = 5;
+    withSpeed.minSpeed = withSpeed.maxSpeed = 5;
     withSpeed.acceleration = 2;
     EXPECT_EQ(BuildMaestroSpan(withSpeed, ServoChannel(), 0).reject, SpanReject::DIGITAL_SPAN_ON_SERVO);
 }
@@ -288,7 +317,7 @@ TEST(RandomSpanAdmission, DigitalChannelBuildsAToggleFromItsLastLevel)
 
 TEST(RandomSpanAdmission, DigitalChannelWithServoFieldsRunsAsAToggleAndFlagsTheMismatch)
 {
-    for (int field = 0; field < 6; field++)
+    for (int field = 0; field < 7; field++)
     {
         RandomMaestroCommand cmd = DigitalCommand();
         switch (field)
@@ -306,7 +335,10 @@ TEST(RandomSpanAdmission, DigitalChannelWithServoFieldsRunsAsAToggleAndFlagsTheM
             cmd.maxMove = 1;
             break;
         case 4:
-            cmd.speed = 1;
+            cmd.minSpeed = 1;
+            break;
+        case 5:
+            cmd.maxSpeed = 1;
             break;
         default:
             cmd.acceleration = 1;

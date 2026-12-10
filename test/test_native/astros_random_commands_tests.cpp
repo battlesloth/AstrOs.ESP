@@ -25,7 +25,7 @@ namespace
         cmd.maxPos = 100;
         cmd.minMove = 15;
         cmd.maxMove = 60;
-        cmd.speed = 0;
+        cmd.minSpeed = cmd.maxSpeed = 0;
         cmd.acceleration = 0;
         return cmd;
     }
@@ -36,7 +36,7 @@ namespace
 TEST(RandomCommands, ParsesValidMaestroRandom)
 {
     // Every field distinct, so a swapped field index shows up as a wrong value.
-    auto result = ParseRandomMaestroCommand("6|1500|1|3|14000|400|2000|20|100|15|60|7|9");
+    auto result = ParseRandomMaestroCommand("6|1500|1|3|14000|400|2000|20|100|15|60|7|8|9");
     ASSERT_EQ(RandomParseError::NONE, result.error);
     EXPECT_EQ(1, result.cmd.module);
     EXPECT_EQ(3, result.cmd.channel);
@@ -47,18 +47,40 @@ TEST(RandomCommands, ParsesValidMaestroRandom)
     EXPECT_EQ(100, result.cmd.maxPos);
     EXPECT_EQ(15, result.cmd.minMove);
     EXPECT_EQ(60, result.cmd.maxMove);
-    EXPECT_EQ(7, result.cmd.speed);
+    EXPECT_EQ(7, result.cmd.minSpeed);
+    EXPECT_EQ(8, result.cmd.maxSpeed);
     EXPECT_EQ(9, result.cmd.acceleration);
 }
 
 TEST(RandomCommands, ParsesValidMaestroRandomNonZeroMotion)
 {
-    auto result = ParseRandomMaestroCommand("6|0|1|23|5000|100|300|35|65|2|8|40|7");
+    auto result = ParseRandomMaestroCommand("6|0|1|23|5000|100|300|35|65|2|8|40|40|7");
     ASSERT_EQ(RandomParseError::NONE, result.error);
     EXPECT_EQ(1, result.cmd.module);
     EXPECT_EQ(23, result.cmd.channel);
-    EXPECT_EQ(40, result.cmd.speed);
+    EXPECT_EQ(40, result.cmd.minSpeed);
+    EXPECT_EQ(40, result.cmd.maxSpeed);
     EXPECT_EQ(7, result.cmd.acceleration);
+}
+
+TEST(RandomCommands, ParsesSpeedRangeAndAcceleration)
+{
+    // f[11] minSpeed, f[12] maxSpeed, f[13] acceleration (T-014); each value differs
+    // from every other field, so a wrong index shows.
+    auto result = ParseRandomMaestroCommand("6|0|1|3|14000|400|2000|20|100|15|60|25|70|5");
+    ASSERT_EQ(RandomParseError::NONE, result.error);
+    EXPECT_EQ(25, result.cmd.minSpeed);
+    EXPECT_EQ(70, result.cmd.maxSpeed);
+    EXPECT_EQ(5, result.cmd.acceleration);
+    EXPECT_EQ(60, result.cmd.maxMove);
+}
+
+TEST(RandomCommands, ThirteenFieldMaestroIsFieldCount)
+{
+    // A script uploaded before T-014 carries 13-field type 6 commands: logged and
+    // skipped, never read with the fields shifted.
+    EXPECT_EQ(RandomParseError::FIELD_COUNT,
+              ParseRandomMaestroCommand("6|1500|1|3|14000|400|2000|20|100|15|60|7|9").error);
 }
 
 TEST(RandomCommands, ParsesValidGpioRandom)
@@ -74,7 +96,7 @@ TEST(RandomCommands, ParsesValidGpioRandom)
 
 TEST(RandomCommands, MaxMoveZeroMeansNoMax)
 {
-    auto result = ParseRandomMaestroCommand("6|0|0|3|14000|400|2000|20|100|15|0|0|0");
+    auto result = ParseRandomMaestroCommand("6|0|0|3|14000|400|2000|20|100|15|0|0|0|0");
     ASSERT_EQ(RandomParseError::NONE, result.error);
     EXPECT_EQ(0, result.cmd.maxMove);
     EXPECT_TRUE(RandomServoFieldsValid(result.cmd));
@@ -82,10 +104,11 @@ TEST(RandomCommands, MaxMoveZeroMeansNoMax)
 
 TEST(RandomCommands, RejectsWrongFieldCount)
 {
-    // 12 and 14 fields for type 6
-    EXPECT_EQ(RandomParseError::FIELD_COUNT, ParseRandomMaestroCommand("6|0|0|3|14000|400|2000|20|100|15|60|0").error);
+    // 13 and 15 fields for type 6
     EXPECT_EQ(RandomParseError::FIELD_COUNT,
-              ParseRandomMaestroCommand("6|0|0|3|14000|400|2000|20|100|15|60|0|0|0").error);
+              ParseRandomMaestroCommand("6|0|0|3|14000|400|2000|20|100|15|60|0|0").error);
+    EXPECT_EQ(RandomParseError::FIELD_COUNT,
+              ParseRandomMaestroCommand("6|0|0|3|14000|400|2000|20|100|15|60|0|0|0|0").error);
     // 5 and 7 fields for type 7
     EXPECT_EQ(RandomParseError::FIELD_COUNT, ParseRandomGpioCommand("7|0|2|14000|50").error);
     EXPECT_EQ(RandomParseError::FIELD_COUNT, ParseRandomGpioCommand("7|0|2|14000|50|400|0").error);
@@ -96,11 +119,12 @@ TEST(RandomCommands, RejectsWrongTypeField)
 {
     // Right field count, wrong command type.
     EXPECT_EQ(RandomParseError::FIELD_COUNT,
-              ParseRandomMaestroCommand("1|0|0|3|14000|400|2000|20|100|15|60|0|0").error);
+              ParseRandomMaestroCommand("1|0|0|3|14000|400|2000|20|100|15|60|0|0|0").error);
     EXPECT_EQ(RandomParseError::FIELD_COUNT, ParseRandomGpioCommand("5|0|2|14000|50|400").error);
     // The type is checked before the other fields, so a wrong type wins over a
     // bad number elsewhere: the command is "not this command", whatever else.
-    EXPECT_EQ(RandomParseError::FIELD_COUNT, ParseRandomMaestroCommand("1|0|0|3|abc|400|2000|20|100|15|60|0|0").error);
+    EXPECT_EQ(RandomParseError::FIELD_COUNT,
+              ParseRandomMaestroCommand("1|0|0|3|abc|400|2000|20|100|15|60|0|0|0").error);
     EXPECT_EQ(RandomParseError::FIELD_COUNT, ParseRandomGpioCommand("5|0|2|x|50|400").error);
     // A non-numeric type field is still NOT_A_NUMBER.
     EXPECT_EQ(RandomParseError::NOT_A_NUMBER, ParseRandomGpioCommand("x|0|2|14000|50|400").error);
@@ -108,29 +132,30 @@ TEST(RandomCommands, RejectsWrongTypeField)
     // field count before the type is read.
     EXPECT_EQ(RandomParseError::FIELD_COUNT, ParseRandomMaestroCommand("7|14000|2|14000|50|400").error);
     EXPECT_EQ(RandomParseError::FIELD_COUNT,
-              ParseRandomGpioCommand("6|14000|0|3|14000|400|2000|20|100|15|60|0|0").error);
+              ParseRandomGpioCommand("6|14000|0|3|14000|400|2000|20|100|15|60|0|0|0").error);
 }
 
 TEST(RandomCommands, RejectsNonNumeric)
 {
     EXPECT_EQ(RandomParseError::NOT_A_NUMBER,
-              ParseRandomMaestroCommand("6|0|0|abc|14000|400|2000|20|100|15|60|0|0").error);
+              ParseRandomMaestroCommand("6|0|0|abc|14000|400|2000|20|100|15|60|0|0|0").error);
     EXPECT_EQ(RandomParseError::NOT_A_NUMBER,
-              ParseRandomMaestroCommand("6|0|0|3|14000|12x|2000|20|100|15|60|0|0").error);
-    EXPECT_EQ(RandomParseError::NOT_A_NUMBER, ParseRandomMaestroCommand("6|0|0|3||400|2000|20|100|15|60|0|0").error);
+              ParseRandomMaestroCommand("6|0|0|3|14000|12x|2000|20|100|15|60|0|0|0").error);
+    EXPECT_EQ(RandomParseError::NOT_A_NUMBER, ParseRandomMaestroCommand("6|0|0|3||400|2000|20|100|15|60|0|0|0").error);
     EXPECT_EQ(RandomParseError::NOT_A_NUMBER,
-              ParseRandomMaestroCommand("6|0|0|3|99999999999|400|2000|20|100|15|60|0|0").error);
+              ParseRandomMaestroCommand("6|0|0|3|99999999999|400|2000|20|100|15|60|0|0|0").error);
     EXPECT_EQ(RandomParseError::NOT_A_NUMBER,
-              ParseRandomMaestroCommand("6|0|0|3|-99999999999|400|2000|20|100|15|60|0|0").error);
+              ParseRandomMaestroCommand("6|0|0|3|-99999999999|400|2000|20|100|15|60|0|0|0").error);
     // Past long long too: the parse saturates, and the int bounds still reject it.
     EXPECT_EQ(RandomParseError::NOT_A_NUMBER,
-              ParseRandomMaestroCommand("6|0|0|3|99999999999999999999|400|2000|20|100|15|60|0|0").error);
+              ParseRandomMaestroCommand("6|0|0|3|99999999999999999999|400|2000|20|100|15|60|0|0|0").error);
     EXPECT_EQ(RandomParseError::NOT_A_NUMBER,
-              ParseRandomMaestroCommand("6|0|0|3|-99999999999999999999|400|2000|20|100|15|60|0|0").error);
+              ParseRandomMaestroCommand("6|0|0|3|-99999999999999999999|400|2000|20|100|15|60|0|0|0").error);
     // The int edges themselves are accepted as numbers (then judged by the range rules).
     EXPECT_EQ(RandomParseError::OUT_OF_RANGE,
-              ParseRandomMaestroCommand("6|0|0|3|-2147483648|400|2000|20|100|15|60|0|0").error);
-    EXPECT_EQ(RandomParseError::NONE, ParseRandomMaestroCommand("6|0|0|3|2147483647|400|2000|20|100|15|60|0|0").error);
+              ParseRandomMaestroCommand("6|0|0|3|-2147483648|400|2000|20|100|15|60|0|0|0").error);
+    EXPECT_EQ(RandomParseError::NONE,
+              ParseRandomMaestroCommand("6|0|0|3|2147483647|400|2000|20|100|15|60|0|0|0").error);
     EXPECT_EQ(RandomParseError::NOT_A_NUMBER, ParseRandomGpioCommand("7|0|2|14000|50|4o0").error);
     EXPECT_EQ(RandomParseError::NOT_A_NUMBER, ParseRandomGpioCommand("7|x|2|14000|50|400").error);
 }
@@ -153,20 +178,21 @@ TEST(RandomCommands, RejectsOutOfRangeFields)
 {
     // minGapMs below 20
     EXPECT_EQ(RandomParseError::OUT_OF_RANGE, ParseRandomGpioCommand("7|0|2|14000|19|400").error);
-    EXPECT_EQ(RandomParseError::OUT_OF_RANGE, ParseRandomMaestroCommand("6|0|0|3|14000|19|2000|0|0|0|0|0|0").error);
+    EXPECT_EQ(RandomParseError::OUT_OF_RANGE, ParseRandomMaestroCommand("6|0|0|3|14000|19|2000|0|0|0|0|0|0|0").error);
     // maxGapMs below minGapMs
     EXPECT_EQ(RandomParseError::OUT_OF_RANGE, ParseRandomGpioCommand("7|0|2|14000|400|50").error);
     EXPECT_EQ(RandomParseError::OUT_OF_RANGE,
-              ParseRandomMaestroCommand("6|0|0|3|14000|400|300|20|100|15|60|0|0").error);
+              ParseRandomMaestroCommand("6|0|0|3|14000|400|300|20|100|15|60|0|0|0").error);
     // spanMs below minGapMs
     EXPECT_EQ(RandomParseError::OUT_OF_RANGE, ParseRandomGpioCommand("7|0|2|40|50|400").error);
-    EXPECT_EQ(RandomParseError::OUT_OF_RANGE, ParseRandomMaestroCommand("6|0|0|3|300|400|2000|20|100|15|60|0|0").error);
+    EXPECT_EQ(RandomParseError::OUT_OF_RANGE,
+              ParseRandomMaestroCommand("6|0|0|3|300|400|2000|20|100|15|60|0|0|0").error);
     // negative channel / module
     EXPECT_EQ(RandomParseError::OUT_OF_RANGE, ParseRandomGpioCommand("7|0|-1|14000|50|400").error);
     EXPECT_EQ(RandomParseError::OUT_OF_RANGE,
-              ParseRandomMaestroCommand("6|0|0|-3|14000|400|2000|20|100|15|60|0|0").error);
+              ParseRandomMaestroCommand("6|0|0|-3|14000|400|2000|20|100|15|60|0|0|0").error);
     EXPECT_EQ(RandomParseError::OUT_OF_RANGE,
-              ParseRandomMaestroCommand("6|0|-1|3|14000|400|2000|20|100|15|60|0|0").error);
+              ParseRandomMaestroCommand("6|0|-1|3|14000|400|2000|20|100|15|60|0|0|0").error);
 }
 
 TEST(RandomCommands, AcceptsGapBoundaries)
@@ -177,7 +203,7 @@ TEST(RandomCommands, AcceptsGapBoundaries)
     EXPECT_EQ(0, gpio.cmd.channel);
 
     // The same boundaries on a digital Maestro channel (zeroed servo fields).
-    auto maestro = ParseRandomMaestroCommand("6|0|0|3|20|20|20|0|0|0|0|0|0");
+    auto maestro = ParseRandomMaestroCommand("6|0|0|3|20|20|20|0|0|0|0|0|0|0");
     EXPECT_EQ(RandomParseError::NONE, maestro.error);
 }
 
@@ -185,13 +211,13 @@ TEST(RandomCommands, AcceptsSpanShorterThanMaxGap)
 {
     // § C only asks spanMs >= minGapMs; a span may end before a max gap could.
     EXPECT_EQ(RandomParseError::NONE, ParseRandomGpioCommand("7|0|2|300|50|400").error);
-    EXPECT_EQ(RandomParseError::NONE, ParseRandomMaestroCommand("6|0|0|3|1000|400|2000|20|100|15|60|0|0").error);
+    EXPECT_EQ(RandomParseError::NONE, ParseRandomMaestroCommand("6|0|0|3|1000|400|2000|20|100|15|60|0|0|0").error);
 }
 
 TEST(RandomCommands, AcceptsChannelAndModuleZero)
 {
     // Module 0 and channel 0 are the first on every board.
-    auto result = ParseRandomMaestroCommand("6|0|0|0|14000|400|2000|0|100|15|60|0|0");
+    auto result = ParseRandomMaestroCommand("6|0|0|0|14000|400|2000|0|100|15|60|0|0|0");
     ASSERT_EQ(RandomParseError::NONE, result.error);
     EXPECT_EQ(0, result.cmd.module);
     EXPECT_EQ(0, result.cmd.channel);
@@ -203,9 +229,9 @@ TEST(RandomCommands, ErrorResultsCarryNoTarget)
     // On any error the command names no real channel, so a caller that forgets to
     // check error cannot drive module 0 / channel 0.
     const char *badMaestro[] = {
-        "6|0|0|3|14000|400|2000|20|100|15|60|0",     // FIELD_COUNT
-        "6|0|0|abc|14000|400|2000|20|100|15|60|0|0", // NOT_A_NUMBER
-        "6|0|0|3|300|400|2000|20|100|15|60|0|0",     // OUT_OF_RANGE
+        "6|0|0|3|14000|400|2000|20|100|15|60|0|0",     // FIELD_COUNT
+        "6|0|0|abc|14000|400|2000|20|100|15|60|0|0|0", // NOT_A_NUMBER
+        "6|0|0|3|300|400|2000|20|100|15|60|0|0|0",     // OUT_OF_RANGE
     };
     for (const char *val : badMaestro)
     {
@@ -281,14 +307,14 @@ TEST(RandomCommands, ServoFieldBoundaries)
     EXPECT_FALSE(RandomServoFieldsValid(cmd));
 
     cmd = ValidServo();
-    cmd.speed = 255;
+    cmd.minSpeed = cmd.maxSpeed = 255;
     cmd.acceleration = 255;
     EXPECT_TRUE(RandomServoFieldsValid(cmd));
-    cmd.speed = 256;
+    cmd.minSpeed = cmd.maxSpeed = 256;
     EXPECT_FALSE(RandomServoFieldsValid(cmd));
-    cmd.speed = -1;
+    cmd.minSpeed = cmd.maxSpeed = -1;
     EXPECT_FALSE(RandomServoFieldsValid(cmd));
-    cmd.speed = 0;
+    cmd.minSpeed = cmd.maxSpeed = 0;
     cmd.acceleration = 256;
     EXPECT_FALSE(RandomServoFieldsValid(cmd));
     cmd.acceleration = -1;
@@ -317,11 +343,46 @@ TEST(RandomCommands, ServoFieldBoundaries)
     EXPECT_FALSE(RandomServoFieldsValid(cmd));
 }
 
+TEST(RandomCommands, ServoSpeedRule)
+{
+    // minSpeed = maxSpeed = 0 (unlimited), or 1 <= minSpeed <= maxSpeed <= 255.
+    const int accepted[][2] = {{0, 0}, {1, 1}, {20, 60}, {1, 255}, {255, 255}};
+    for (const auto &p : accepted)
+    {
+        auto cmd = ValidServo();
+        cmd.minSpeed = p[0];
+        cmd.maxSpeed = p[1];
+        EXPECT_TRUE(RandomServoFieldsValid(cmd)) << p[0] << "-" << p[1];
+    }
+
+    const int refused[][2] = {{0, 50}, {50, 0}, {60, 20}, {1, 256}, {-1, 5}, {256, 256}, {-1, -1}};
+    for (const auto &p : refused)
+    {
+        auto cmd = ValidServo();
+        cmd.minSpeed = p[0];
+        cmd.maxSpeed = p[1];
+        EXPECT_FALSE(RandomServoFieldsValid(cmd)) << p[0] << "-" << p[1];
+    }
+}
+
+TEST(RandomCommands, ServoAccelerationRangeWithASpeedRange)
+{
+    auto cmd = ValidServo();
+    cmd.minSpeed = 20;
+    cmd.maxSpeed = 60;
+    cmd.acceleration = 255;
+    EXPECT_TRUE(RandomServoFieldsValid(cmd));
+    cmd.acceleration = 256;
+    EXPECT_FALSE(RandomServoFieldsValid(cmd));
+    cmd.acceleration = -1;
+    EXPECT_FALSE(RandomServoFieldsValid(cmd));
+}
+
 TEST(RandomCommands, ServoCheckRejectsExtremePositions)
 {
     // INT_MIN is a legal field, so maxPos - minPos could overflow; the position
     // bounds must reject it before any range arithmetic.
-    auto result = ParseRandomMaestroCommand("6|0|0|3|14000|400|2000|1|-2147483648|15|0|0|0");
+    auto result = ParseRandomMaestroCommand("6|0|0|3|14000|400|2000|1|-2147483648|15|0|0|0|0");
     ASSERT_EQ(RandomParseError::NONE, result.error);
     EXPECT_FALSE(RandomServoFieldsValid(result.cmd));
 
@@ -355,7 +416,7 @@ TEST(RandomCommands, DigitalZerosParseButFailServoCheck)
 {
     // A digital Maestro channel gets zeros after maxGapMs. They parse, and fail the
     // servo check, which only runs on servo channels.
-    auto result = ParseRandomMaestroCommand("6|0|0|3|5000|50|200|0|0|0|0|0|0");
+    auto result = ParseRandomMaestroCommand("6|0|0|3|5000|50|200|0|0|0|0|0|0|0");
     ASSERT_EQ(RandomParseError::NONE, result.error);
     EXPECT_FALSE(RandomServoFieldsValid(result.cmd));
 }
@@ -386,7 +447,7 @@ TEST(RandomCommands, ParseErrorNamesAreDistinct)
 TEST(RandomCommands, AnimationCommandTypesNewValues)
 {
     // delta differs from spanMs, so duration is shown to be the delta.
-    AnimationCommand maestro("6|1500|0|3|14000|400|2000|20|100|15|60|0|0");
+    AnimationCommand maestro("6|1500|0|3|14000|400|2000|20|100|15|60|0|0|0");
     EXPECT_EQ(MODULE_TYPE::MAESTRO_RANDOM, maestro.commandType);
     EXPECT_EQ(1500, maestro.duration);
     EXPECT_EQ(0, maestro.module);
@@ -402,7 +463,7 @@ TEST(RandomCommands, EngineHandsOffRandomCommandsWithDelta)
     // The dispatch loop waits the delta, not the span, and hands the whole command
     // string (type field included) to whoever parses it.
     auto events =
-        AstrOsAnimationEngine::parseAnimationScript("6|1500|1|3|14000|400|2000|20|100|15|60|7|9;7|250|2|9000|50|400");
+        AstrOsAnimationEngine::parseAnimationScript("6|1500|1|3|14000|400|2000|20|100|15|60|7|7|9;7|250|2|9000|50|400");
 
     auto first = AstrOsAnimationEngine::getNextCommand(events);
     ASSERT_NE(nullptr, first.command);

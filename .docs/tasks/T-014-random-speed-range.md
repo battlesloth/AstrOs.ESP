@@ -79,12 +79,12 @@
 
 ## Acceptance criteria
 
-- [ ] Type 6 parses 14 fields, and a 13-field type 6 is `FIELD_COUNT`.
-- [ ] The speed rule and the acceleration range are enforced as pinned.
-- [ ] Each servo move draws its speed in the pinned order. The drawn speed reaches the change string and the travel estimate, and Min = Max draws nothing.
-- [ ] Every existing native test passes after only the mechanical edit, with its expected values unchanged.
+- [x] Type 6 parses 14 fields, and a 13-field type 6 is `FIELD_COUNT`.
+- [x] The speed rule and the acceleration range are enforced as pinned.
+- [x] Each servo move draws its speed in the pinned order. The drawn speed reaches the change string and the travel estimate, and Min = Max draws nothing.
+- [x] Every existing native test passes after only the mechanical edit, with its expected values unchanged.
 - [ ] § C carries the pinned text, the same as AstrOs.Server T-032's.
-- [ ] QA plans updated as listed.
+- [x] QA plans updated as listed.
 - [ ] On the bench (human-gated, during AstrOs.Server T-032's QA walk): case 13 passes.
 
 ## Out of scope
@@ -105,12 +105,12 @@
 
 <!-- Added when work STARTS (2026-12-10, native execution). Check off + commit as work proceeds. -->
 
-- [ ] Mechanical test edit: 13-field type-6 strings gain a field, `speed = X` becomes `minSpeed = maxSpeed = X` (red: does not compile until the names change)
-- [ ] Commands: 14-field parse, 13-field `FIELD_COUNT`, the speed-rule pairs, acceleration 255/256 (red), then `MAESTRO_RANDOM_FIELDS = 14`, the fields, the format comment and `RandomServoFieldsValid` (green)
-- [ ] Admission: copies the speed fields; digital with only `maxSpeed` set flags `servoFieldsOnDigital` (red), then `BuildMaestroSpan` and the `SpanStart` comment (green)
-- [ ] Effects: `TableServoDrawsDirectionSizeSpeedThenGap`, `TableServoSlowDrawStretchesGap`, `TableServoFixedSpeedDrawsNoSpeed`, `TableServoSpeedsStayInRange` (red), then the draw in `Collect` (green); every existing expected value unchanged
-- [ ] Log line `… gaps %d-%d ms, speed %d-%d, accel %d`
-- [ ] `.docs/protocol.md` § C: the pinned edits
-- [ ] QA: `random-span-events.md` preconditions, case 5, 5b retired, case 13; `release-regression.md` adds 13 and drops 5b
-- [ ] Verification: `pio test -e test -a "--gtest_filter=Random*"`, then the full suite; both board builds; § C diff against AstrOs.Server T-032's branch
+- [x] Mechanical test edit: 13-field type-6 strings gain a field, `speed = X` becomes `minSpeed = maxSpeed = X` (red: does not compile until the names change)
+- [x] Commands: 14-field parse, 13-field `FIELD_COUNT`, the speed-rule pairs, acceleration 255/256 (red), then `MAESTRO_RANDOM_FIELDS = 14`, the fields, the format comment and `RandomServoFieldsValid` (green)
+- [x] Admission: copies the speed fields; digital with only `maxSpeed` set flags `servoFieldsOnDigital` (red), then `BuildMaestroSpan` and the `SpanStart` comment (green). Review: the one-field-at-a-time digital loop runs 7 fields, so `minSpeed` alone and `maxSpeed` alone each flag it
+- [x] Effects: `TableServoDrawsDirectionSizeSpeedThenGap`, `TableServoSlowDrawStretchesGap`, `TableServoFixedSpeedDrawsNoSpeed`, `TableServoSpeedsStayInRange` (red), then the draw in `Collect` (green); every existing expected value unchanged. `TableServoFixedSpeedDrawsNoSpeed` compares (40, 40) with (0, 0) on a seeded run, and uses a forced whole-range move as the exact control for a real range's one draw per move (a seeded range run drifts to other positions, where the direction draw comes and goes)
+- [x] Log line `… gaps %d-%d ms, speed %d-%d, accel %d`
+- [x] `.docs/protocol.md` § C: the pinned edits
+- [x] QA: `random-span-events.md` preconditions, case 5, 5b retired, case 13; `release-regression.md` adds 13 and drops 5b
+- [ ] Verification: `pio test -e test -a "--gtest_filter=Random*"`, then the full suite; both board builds; § C diff against AstrOs.Server T-032's branch (2026-12-10: Random* 131/131, full 646/646; `metro_s3` and `lolin_d32_pro` build, no warnings from changed files; § C checked by hand against the pinned text, byte for byte, by the implementer and the reviewer. The diff against T-032's branch runs when that branch has its § C edit. Mutants caught: an unconditional speed draw, travel at minSpeed, speed before the target, an extra draw after the gap, 0 allowed in a range, the max off by one, and the digital-mismatch `minSpeed` term deleted)
 - [ ] Bench (human-gated, during AstrOs.Server T-032's QA walk): case 13

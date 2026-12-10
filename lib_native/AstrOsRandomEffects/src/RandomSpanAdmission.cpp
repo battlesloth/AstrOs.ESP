@@ -66,7 +66,7 @@ SpanBuildResult BuildMaestroSpan(const RandomMaestroCommand &cmd, const MaestroC
     else
     {
         r.servoFieldsOnDigital = cmd.minPos != 0 || cmd.maxPos != 0 || cmd.minMove != 0 || cmd.maxMove != 0 ||
-                                 cmd.speed != 0 || cmd.acceleration != 0;
+                                 cmd.minSpeed != 0 || cmd.maxSpeed != 0 || cmd.acceleration != 0;
     }
 
     if (cmd.spanMs <= RandomSpanTable::END_GUARD_MS)
@@ -83,7 +83,8 @@ SpanBuildResult BuildMaestroSpan(const RandomMaestroCommand &cmd, const MaestroC
         r.start.maxPos = cmd.maxPos;
         r.start.minMove = cmd.minMove;
         r.start.maxMove = cmd.maxMove;
-        r.start.speed = cmd.speed;
+        r.start.minSpeed = cmd.minSpeed;
+        r.start.maxSpeed = cmd.maxSpeed;
         r.start.acceleration = cmd.acceleration;
         r.start.rangeUs = ch.maxPos - ch.minPos;
         r.start.initialPct = PercentFromPosition(ch.minPos, ch.maxPos, ch.lastPos, ch.inverted);

@@ -77,7 +77,7 @@ namespace
         s.maxPos = maxPos;
         s.minMove = minMove;
         s.maxMove = maxMove;
-        s.speed = 0;
+        s.minSpeed = s.maxSpeed = 0;
         s.acceleration = 0;
         s.rangeUs = 2000;
         s.initialPct = initialPct;
@@ -94,6 +94,40 @@ namespace
         std::vector<SpanChange> out;
         table.Collect(nowMs, out);
         return out;
+    }
+
+    // Runs `moves` changes of one span, each collected when due. drawsPerMove, when
+    // given, gets how many times rand was called for each change.
+    std::vector<SpanChange> RunMoves(const SpanStart &s, Rand32 rand, int moves,
+                                     std::vector<int> *drawsPerMove = nullptr)
+    {
+        int calls = 0;
+        RandomSpanTable table(4,
+                              [&rand, &calls]() -> uint32_t
+                              {
+                                  calls++;
+                                  return rand();
+                              });
+        EXPECT_TRUE(table.Start(s));
+        std::vector<SpanChange> all;
+        uint32_t now = s.startMs;
+        for (int i = 0; i < moves; i++)
+        {
+            int before = calls;
+            auto changes = CollectAt(table, now);
+            if (changes.size() != 1u)
+            {
+                ADD_FAILURE() << "move " << i << ": " << changes.size() << " changes";
+                break;
+            }
+            all.push_back(changes[0]);
+            if (drawsPerMove != nullptr)
+            {
+                drawsPerMove->push_back(calls - before);
+            }
+            now += table.MsUntilNext(now);
+        }
+        return all;
     }
 } // namespace
 
@@ -581,7 +615,7 @@ TEST(RandomEffects, TableServoChangeCarriesTargetAndMotion)
     std::deque<uint32_t> draws{0};
     RandomSpanTable table(4, Scripted(draws));
     SpanStart s = Servo(MAESTRO_KEY, 1000, 5000, 400, 20, 100, 15, 60, 20);
-    s.speed = 12;
+    s.minSpeed = s.maxSpeed = 12;
     s.acceleration = 3;
     ASSERT_TRUE(table.Start(s));
 
@@ -783,7 +817,7 @@ TEST(RandomEffects, TableServoGapStretchedByTravel)
     std::deque<uint32_t> draws{40, 40};
     RandomSpanTable table(4, Scripted(draws));
     SpanStart s = Servo(MAESTRO_KEY, 1000, 200000, 100, 10, 90, 40, 0, 10);
-    s.speed = 1;
+    s.minSpeed = s.maxSpeed = 1;
     ASSERT_TRUE(table.Start(s));
 
     auto first = CollectAt(table, 1000);
@@ -831,7 +865,8 @@ TEST(RandomEffects, TableToggleDrawsEachGap)
     EXPECT_TRUE(draws.empty());
 }
 
-// Pins the ruling on draw order: direction (middle band), size, then gap.
+// Pins the ruling on draw order: direction (middle band), size, then gap. A fixed
+// speed (here 0 and 0) takes no draw; TableServoDrawsDirectionSizeSpeedThenGap has a range.
 TEST(RandomEffects, TableServoDrawsDirectionSizeThenGap)
 {
     std::deque<uint32_t> probe{0, 0};
@@ -850,6 +885,132 @@ TEST(RandomEffects, TableServoDrawsDirectionSizeThenGap)
     EXPECT_EQ(65, changes[0].targetPct);
     EXPECT_EQ(500u, table.MsUntilNext(1000));
     EXPECT_TRUE(draws.empty());
+}
+
+// Pins the draw order with a speed range (T-014): direction, size, speed, then gap.
+TEST(RandomEffects, TableServoDrawsDirectionSizeSpeedThenGap)
+{
+    std::deque<uint32_t> probe{0, 0};
+    Rand32 probeRand = Scripted(probe);
+    uint32_t up = NextServoTarget(50, 0, 100, 10, 0, probeRand) > 50 ? 0 : 1;
+
+    // Up by 10 + 5 (15 % of 2000 us, + 1 = 301 us); speed 20 + 20 = 40; gap 200 + 300.
+    // Travel at 40 is ceil(40 * 301 / 40) = 301 ms, so the gap draw wins.
+    std::deque<uint32_t> draws{up, 5, 20, 300};
+    RandomSpanTable table(4, Scripted(draws));
+    SpanStart s = Servo(MAESTRO_KEY, 1000, 200000, 200, 0, 100, 10, 0, 50);
+    s.maxGapMs = 800;
+    s.minSpeed = 20;
+    s.maxSpeed = 60;
+    ASSERT_TRUE(table.Start(s));
+
+    auto changes = CollectAt(table, 1000);
+    ASSERT_EQ(1u, changes.size());
+    EXPECT_EQ(65, changes[0].targetPct);
+    EXPECT_EQ(40, changes[0].speed);
+    EXPECT_EQ(0, changes[0].acceleration);
+    EXPECT_EQ(500u, table.MsUntilNext(1000));
+    EXPECT_TRUE(draws.empty());
+
+    // The same move at a drawn speed of 20 travels ceil(40 * 301 / 20) = 602 ms,
+    // longer than the 500 ms gap draw.
+    std::deque<uint32_t> slow{up, 5, 0, 300};
+    RandomSpanTable slowTable(4, Scripted(slow));
+    ASSERT_TRUE(slowTable.Start(s));
+
+    auto slowChanges = CollectAt(slowTable, 1000);
+    ASSERT_EQ(1u, slowChanges.size());
+    EXPECT_EQ(20, slowChanges[0].speed);
+    EXPECT_EQ(static_cast<uint32_t>(MoveTravelMs(301, 20, 0)), slowTable.MsUntilNext(1000));
+    EXPECT_EQ(602u, slowTable.MsUntilNext(1000));
+    EXPECT_TRUE(slow.empty());
+}
+
+// A drawn speed of 1 stretches the gap to the travel at speed 1, not the gap draw.
+TEST(RandomEffects, TableServoSlowDrawStretchesGap)
+{
+    // Range 10-90, move 40-none, from 10 forced up: size draw 40 -> 80 % -> 1601 us.
+    // Speed draw 0 -> 1. Fixed 100 ms gap, so no gap draw.
+    std::deque<uint32_t> draws{40, 0};
+    RandomSpanTable table(4, Scripted(draws));
+    SpanStart s = Servo(MAESTRO_KEY, 1000, 200000, 100, 10, 90, 40, 0, 10);
+    s.minSpeed = 1;
+    s.maxSpeed = 60;
+    ASSERT_TRUE(table.Start(s));
+
+    auto changes = CollectAt(table, 1000);
+    ASSERT_EQ(1u, changes.size());
+    ASSERT_EQ(90, changes[0].targetPct);
+    EXPECT_EQ(1, changes[0].speed);
+    EXPECT_EQ(static_cast<uint32_t>(MoveTravelMs(1601, 1, 0)), table.MsUntilNext(1000));
+    EXPECT_EQ(64040u, table.MsUntilNext(1000));
+    EXPECT_TRUE(draws.empty());
+}
+
+// Min = Max takes no draw, so a fixed-speed span's random sequence is the one it
+// had before T-014; a real range takes exactly one draw per move.
+TEST(RandomEffects, TableServoFixedSpeedDrawsNoSpeed)
+{
+    // Seeded, with direction, size and gap draws: (40, 40) consumes the same draws
+    // as (0, 0), so the targets match move for move.
+    auto seeded = [](int minSpeed, int maxSpeed, std::vector<int> &drawsPerMove)
+    {
+        std::mt19937 gen(20261209);
+        SpanStart s = Servo(MAESTRO_KEY, 1000, 10000000, 200, 0, 100, 10, 0, 50);
+        s.maxGapMs = 800;
+        s.minSpeed = minSpeed;
+        s.maxSpeed = maxSpeed;
+        return RunMoves(s, [&gen]() -> uint32_t { return gen(); }, 50, &drawsPerMove);
+    };
+    std::vector<int> unlimited, fixed;
+    auto unlimitedChanges = seeded(0, 0, unlimited);
+    auto fixedChanges = seeded(40, 40, fixed);
+    ASSERT_EQ(50u, unlimited.size());
+    ASSERT_EQ(50u, fixed.size());
+    EXPECT_EQ(unlimited, fixed);
+    for (size_t i = 0; i < unlimited.size(); i++)
+    {
+        EXPECT_EQ(unlimitedChanges[i].targetPct, fixedChanges[i].targetPct) << "move " << i;
+        EXPECT_EQ(0, unlimitedChanges[i].speed) << "move " << i;
+        EXPECT_EQ(40, fixedChanges[i].speed) << "move " << i;
+    }
+
+    // A whole-range fixed move with a fixed gap draws nothing for the target or the
+    // gap (forced 0 -> 100 -> 0), so the speed is the only possible draw.
+    auto forced = [](int minSpeed, int maxSpeed)
+    {
+        std::mt19937 gen(20261209);
+        SpanStart s = Servo(MAESTRO_KEY, 1000, 10000000, 200, 0, 100, 100, 100, 0);
+        s.minSpeed = minSpeed;
+        s.maxSpeed = maxSpeed;
+        std::vector<int> drawsPerMove;
+        RunMoves(s, [&gen]() -> uint32_t { return gen(); }, 10, &drawsPerMove);
+        return drawsPerMove;
+    };
+    EXPECT_EQ(std::vector<int>(10, 0), forced(0, 0));
+    EXPECT_EQ(std::vector<int>(10, 0), forced(40, 40));
+    EXPECT_EQ(std::vector<int>(10, 1), forced(20, 60));
+}
+
+TEST(RandomEffects, TableServoSpeedsStayInRange)
+{
+    std::mt19937 gen(20261210);
+    SpanStart s = Servo(MAESTRO_KEY, 1000, 10000000, 200, 0, 100, 10, 0, 50);
+    s.maxGapMs = 800;
+    s.minSpeed = 20;
+    s.maxSpeed = 22;
+
+    auto changes = RunMoves(s, [&gen]() -> uint32_t { return gen(); }, 500);
+    ASSERT_EQ(500u, changes.size());
+    std::set<int> seen;
+    for (const SpanChange &c : changes)
+    {
+        ASSERT_GE(c.speed, 20);
+        ASSERT_LE(c.speed, 22);
+        seen.insert(c.speed);
+    }
+    EXPECT_EQ(1u, seen.count(20));
+    EXPECT_EQ(1u, seen.count(22));
 }
 
 // The next change is scheduled from when Collect ran,
@@ -888,7 +1049,7 @@ TEST(RandomEffects, TableServoTravelProductIs64Bit)
     std::deque<uint32_t> draws{40};
     RandomSpanTable table(4, Scripted(draws));
     SpanStart s = Servo(MAESTRO_KEY, 1000, INT_MAX, 100, 10, 90, 40, 0, 10);
-    s.speed = 1;
+    s.minSpeed = s.maxSpeed = 1;
     s.rangeUs = 30000000;
     ASSERT_TRUE(table.Start(s));
 
@@ -897,9 +1058,10 @@ TEST(RandomEffects, TableServoTravelProductIs64Bit)
     EXPECT_TRUE(draws.empty());
 }
 
-// The stretch uses the span's acceleration (bench case 5b natively): 10 % of
-// 2000 us (+ 1) at speed 0, accel 3 is a triangle move of 927 ms. Ignoring accel would
-// give 32 ms, and the 100 ms gap would win.
+// The stretch uses the span's acceleration (once bench case 5b; the server now sends
+// accel 0, but firmware still honours a non-zero one): 10 % of 2000 us (+ 1) at
+// speed 0, accel 3 is a triangle move of 927 ms. Ignoring accel would give 32 ms,
+// and the 100 ms gap would win.
 TEST(RandomEffects, TableServoGapStretchedByAcceleratedTravel)
 {
     RandomSpanTable table(4, NoDraws()); // forced up from 0, size 10..10, fixed gap
@@ -920,7 +1082,7 @@ TEST(RandomEffects, TableServoStartsOutsideRangeJumpsInside)
     std::deque<uint32_t> draws{40}; // 30 + 40 = 70
     RandomSpanTable table(4, Scripted(draws));
     SpanStart s = Servo(MAESTRO_KEY, 1000, 200000, 400, 30, 70, 10, 0, 0);
-    s.speed = 1;
+    s.minSpeed = s.maxSpeed = 1;
     ASSERT_TRUE(table.Start(s));
 
     auto changes = CollectAt(table, 1000);
@@ -1018,7 +1180,7 @@ TEST(RandomEffects, TableServoDistanceCoversMappedTravel)
     {
         RandomSpanTable table(4, NoDraws());
         SpanStart s = Servo(MAESTRO_KEY, 1000, 200000, 100, 10, 90, 10, 10, 10);
-        s.speed = 1;
+        s.minSpeed = s.maxSpeed = 1;
         s.rangeUs = 1999;
         ASSERT_TRUE(table.Start(s));
         ASSERT_EQ(1u, CollectAt(table, 1000).size());
@@ -1032,7 +1194,7 @@ TEST(RandomEffects, TableServoDistanceCoversMappedTravel)
     {
         RandomSpanTable table(4, NoDraws());
         SpanStart s = Servo(MAESTRO_KEY, 1000, 200000, 100, 41, 100, 1, 1, 41);
-        s.speed = 1;
+        s.minSpeed = s.maxSpeed = 1;
         s.rangeUs = 1200;
         ASSERT_TRUE(table.Start(s));
         ASSERT_EQ(1u, CollectAt(table, 1000).size());
@@ -1047,7 +1209,7 @@ TEST(RandomEffects, TableServoZeroRangeDisablesStretch)
 {
     RandomSpanTable table(4, NoDraws());
     SpanStart s = Servo(MAESTRO_KEY, 1000, 200000, 20, 10, 90, 10, 10, 10);
-    s.speed = 1;
+    s.minSpeed = s.maxSpeed = 1;
     s.rangeUs = 0;
     ASSERT_TRUE(table.Start(s));
     ASSERT_EQ(1u, CollectAt(table, 1000).size());
@@ -1070,7 +1232,7 @@ TEST(RandomEffects, TableServoTravelNeverShortOfMappedDistance)
                 // Forced up from minPos by exactly `move`; no draws.
                 RandomSpanTable table(4, NoDraws());
                 SpanStart s = Servo(MAESTRO_KEY, 1000, 200000, 20, from, 100, move, move, from);
-                s.speed = 1;
+                s.minSpeed = s.maxSpeed = 1;
                 s.rangeUs = ch[1] - ch[0];
                 ASSERT_TRUE(table.Start(s));
                 auto changes = CollectAt(table, 1000);

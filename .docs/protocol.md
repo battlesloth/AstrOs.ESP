@@ -263,6 +263,8 @@ Master                                 Padawan
 
 Added 2026-10-22 for random span events (spec: AstrOs.Server `.docs/specs/20261022-0748-random-span-events-design.md`). Types 0–5 are documented here as they already exist. Types 6 and 7 are new.
 
+Type 6 grew to 14 fields on 2026-12-09, before any release carried it (spec: AstrOs.Server `.docs/specs/20261209-0745-random-span-speed-range-design.md`).
+
 ### Grammar
 
 - A controller's script is one string: commands separated by `;`, fields within a command separated by `|`. There is no trailing `;`. All fields in types 6 and 7 are base-10 integers.
@@ -278,7 +280,7 @@ Added 2026-10-22 for random span events (spec: AstrOs.Server `.docs/specs/202610
 | 3 | `genericSerial` / `GENERIC_SERIAL` | `3\|delta\|uartCh\|baud\|value` |
 | 4 | `kangaroo` / `KANGAROO` | `4\|delta\|uartCh\|baud\|ch\|action\|speed\|position` |
 | 5 | `gpio` / `GPIO` | `5\|delta\|gpioChannel\|0 or 1` |
-| 6 | `maestroRandom` / `MAESTRO_RANDOM` | `6\|delta\|maestroIdx\|channel\|spanMs\|minGapMs\|maxGapMs\|minPos\|maxPos\|minMove\|maxMove\|speed\|accel` (13 fields) |
+| 6 | `maestroRandom` / `MAESTRO_RANDOM` | `6\|delta\|maestroIdx\|channel\|spanMs\|minGapMs\|maxGapMs\|minPos\|maxPos\|minMove\|maxMove\|minSpeed\|maxSpeed\|accel` (14 fields) |
 | 7 | `gpioRandom` / `GPIO_RANDOM` | `7\|delta\|gpioChannel\|spanMs\|minGapMs\|maxGapMs` (6 fields) |
 
 When extending this table, **append**. Never renumber.
@@ -286,8 +288,8 @@ When extending this table, **append**. Never renumber.
 ### Types 6 and 7: random spans
 
 - **When it's sent:** a random span is sent once, at its start time. `spanMs` is the span's length. The firmware makes the first change at the start, then one change after each gap. It issues no change at or after `start + spanMs`. An event at exactly the span's end time is dispatched normally and wins.
-- **Type 6, servo channel:** moves to a random position. Positions and moves are integer percents of the channel's configured µs range, before inversion, the same as type 1. `maxMove` = `0` means "no max".
-- **Type 6, digital channel** (Maestro channel with `isServo = false`): toggles between 500 µs and 2500 µs. The server sends `minPos`, `maxPos`, `minMove`, `maxMove`, `speed` and `accel` as `0`, and firmware ignores them.
+- **Type 6, servo channel:** moves to a random position. Positions and moves are integer percents of the channel's configured µs range, before inversion, the same as type 1. `maxMove` = `0` means "no max". The server always sends `accel` as `0`.
+- **Type 6, digital channel** (Maestro channel with `isServo = false`): toggles between 500 µs and 2500 µs. The server sends `minPos`, `maxPos`, `minMove`, `maxMove`, `minSpeed`, `maxSpeed` and `accel` as `0`, and firmware ignores them.
 - **Type 7:** toggles an ESP GPIO channel.
 - **Valid values.** The firmware rejects a command that breaks any of these, logs it, and skips it; its delta still applies. The server skips an invalid span the same way, replacing it with a type-0 command that carries the same delta. Before validating, the server rounds `spanMs`, `minGapMs` and `maxGapMs` to whole milliseconds (seconds × 1000 isn't exact in floating point). Every other field must already be an integer.
   - all spans:
@@ -300,13 +302,15 @@ When extending this table, **append**. Never renumber.
     - `0 ≤ minPos < maxPos ≤ 100`
     - `1 ≤ minMove ≤ maxPos − minPos`
     - `maxMove = 0`, or `minMove ≤ maxMove ≤ maxPos − minPos`
-    - `0 ≤ speed, accel ≤ 255`
+    - `minSpeed = maxSpeed = 0` (unlimited), or `1 ≤ minSpeed ≤ maxSpeed ≤ 255`
+    - `0 ≤ accel ≤ 255`
 - **Servo move rule** (firmware):
   - **Direction:** room up is `maxPos − current` and room down is `current − minPos`. If neither has room for `minMove` (possible only when `minMove > (maxPos − minPos) / 2`), the move goes to the farther limit, `maxPos` or `minPos`, and a tie picks at random. That move is shorter than `minMove`, and the next one starts from the limit, where the whole range is room. Otherwise, if only one direction has room for `minMove`, the move takes it. Otherwise, if the current position ≤ `minPos + minMove`, move up; if it is ≥ `maxPos − minMove`, move down; otherwise pick a random direction.
   - **Size:** uniform between `minMove` and `min(maxMove, room left in that direction)`. With no max, the bound is the room left.
+  - **Speed:** each move's speed is a uniform whole number in `[minSpeed, maxSpeed]`, drawn after the target and before the gap. `minSpeed = maxSpeed` draws nothing and uses that speed. The move and its travel estimate both use the drawn speed.
   - **Clamp:** the result is clamped to `[minPos, maxPos]`.
   - **Starting outside the range:** if the current position is outside `[minPos, maxPos]` at the start, the first move goes to a uniform random position inside the range.
-  - **Gap after each move:** the larger of a uniform draw in `[minGapMs, maxGapMs]` and the estimated travel time for that move.
+  - **Gap after each move:** the larger of a uniform draw in `[minGapMs, maxGapMs]` and the estimated travel time for that move at its drawn speed.
 - **GPIO and digital toggle:** each change flips the output. Gaps are a uniform draw in `[minGapMs, maxGapMs]`, never stretched.
 - **Stopping:**
   - Panic and config reload stop every active span.
