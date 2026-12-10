@@ -103,4 +103,14 @@
 
 ## Implementation checklist
 
-<!-- Added when work starts. -->
+<!-- Added when work STARTS (2026-12-10, native execution). Check off + commit as work proceeds. -->
+
+- [ ] Mechanical test edit: 13-field type-6 strings gain a field, `speed = X` becomes `minSpeed = maxSpeed = X` (red: does not compile until the names change)
+- [ ] Commands: 14-field parse, 13-field `FIELD_COUNT`, the speed-rule pairs, acceleration 255/256 (red), then `MAESTRO_RANDOM_FIELDS = 14`, the fields, the format comment and `RandomServoFieldsValid` (green)
+- [ ] Admission: copies the speed fields; digital with only `maxSpeed` set flags `servoFieldsOnDigital` (red), then `BuildMaestroSpan` and the `SpanStart` comment (green)
+- [ ] Effects: `TableServoDrawsDirectionSizeSpeedThenGap`, `TableServoSlowDrawStretchesGap`, `TableServoFixedSpeedDrawsNoSpeed`, `TableServoSpeedsStayInRange` (red), then the draw in `Collect` (green); every existing expected value unchanged
+- [ ] Log line `… gaps %d-%d ms, speed %d-%d, accel %d`
+- [ ] `.docs/protocol.md` § C: the pinned edits
+- [ ] QA: `random-span-events.md` preconditions, case 5, 5b retired, case 13; `release-regression.md` adds 13 and drops 5b
+- [ ] Verification: `pio test -e test -a "--gtest_filter=Random*"`, then the full suite; both board builds; § C diff against AstrOs.Server T-032's branch
+- [ ] Bench (human-gated, during AstrOs.Server T-032's QA walk): case 13
