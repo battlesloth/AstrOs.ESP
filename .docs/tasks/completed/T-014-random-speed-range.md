@@ -1,6 +1,6 @@
 # T-014: Draw each random servo move's speed from a range
 
-<!-- File: .docs/tasks/T-014-random-speed-range.md. Branch: feature/T-014-random-speed-range. PR title: "T-014: Draw each random servo move's speed from a range". -->
+<!-- File: .docs/tasks/completed/T-014-random-speed-range.md (completed 2026-12-11; PR #70, with AstrOs.Server PR #157). Branch: feature/T-014-random-speed-range. PR title: "T-014: Draw each random servo move's speed from a range". -->
 
 ## Context
 
@@ -83,9 +83,9 @@
 - [x] The speed rule and the acceleration range are enforced as pinned.
 - [x] Each servo move draws its speed in the pinned order. The drawn speed reaches the change string and the travel estimate, and Min = Max draws nothing.
 - [x] Every existing native test passes after only the mechanical edit, with its expected values unchanged.
-- [ ] § C carries the pinned text, the same as AstrOs.Server T-032's.
+- [x] § C carries the pinned text, the same as AstrOs.Server T-032's. (2026-12-11: the § C diff between both repos' `develop` prints nothing.)
 - [x] QA plans updated as listed.
-- [ ] On the bench (human-gated, during AstrOs.Server T-032's QA walk): case 13 passes.
+- [x] On the bench (human-gated, during AstrOs.Server T-032's QA walk): case 13 passes. (2026-12-10, Jeff.)
 
 ## Out of scope
 
