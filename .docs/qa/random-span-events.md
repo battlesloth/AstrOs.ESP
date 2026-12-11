@@ -2,19 +2,20 @@
 
 This plan covers script commands 6 (`MAESTRO_RANDOM`) and 7 (`GPIO_RANDOM`). Each is sent once, at a span's start. The controller then improvises toggles or servo moves until `start + spanMs`. The grammar and valid ranges are in `.docs/protocol.md` § C. The design is AstrOs.Server `.docs/specs/20261022-0748-random-span-events-design.md`.
 
-The feature lands in three tasks:
+The feature lands in these tasks:
 
 - **T-007, parsers.** Native tests only. Nothing dispatches types 6 and 7 yet; firmware skips them and keeps their delta.
 - **T-008, move math and span table.** Native tests only.
 - **T-009, runtime.** The random-effects task and the panic/reload hooks. Bench cases are added here.
 - **T-013, a min move up to the whole range.** Where neither direction has room for the min move, the servo goes to the farther limit. Native tests and bench case 12.
+- **T-014, a speed range.** Type 6 grows to 14 fields (`…|maxMove|minSpeed|maxSpeed|accel`), and each servo move draws its own speed from the range. Native tests and bench case 13.
 
 ## Preconditions
 
 - **Firmware:**
   - For native coverage: `pio test -e test` is green.
-  - For bench cases: built from a branch that contains T-009.
-- **Server:** AstrOs.Server with its T-007 and T-008, so a script can carry a span. Until the scripter UI lands, span rows are inserted by hand. AstrOs.Server T-008 adds that SQL to its own `.docs/qa/random-span-events.md`.
+  - For bench cases: built from a branch that contains T-009. With an AstrOs.Server that has its T-032, every board needs T-014 (see Bench preconditions).
+- **Server:** AstrOs.Server with its T-007 and T-008, so a script can carry a span. Spans are made in the scripter's dialogs (AstrOs.Server T-022) or planted by SQL (AstrOs.Server QA case 8). On T-014 firmware the Maestro cases need its T-032.
 - **Hardware:** a master with a Maestro wired to at least one servo and one digital output (an LED), plus one ESP GPIO with an LED. Bench cases that cover padawans need one padawan with the same wiring.
 - **Logging:** a serial monitor on the master (`pio device monitor -e metro_s3`). For bench cases, built with `PLATFORMIO_BUILD_FLAGS="-D ASTROS_VERBOSE_COMMANDS"` (T-011): without it the per-command lines (`… command val`, `Sending Command` (GPIO, I2C), `Queueing servo command`, `Setting servo …`, `I2C Command received on queue`) are compiled out.
 
@@ -26,7 +27,8 @@ The feature lands in three tasks:
 - `maxMove 0` means "no max"; a negative `maxMove` is rejected
 - **accepted boundaries:** `minGapMs` 20, `maxGapMs == minGapMs`, `spanMs == minGapMs`, a span shorter than `maxGapMs`, module 0 and channel 0 (both parsers)
 - **`FIELD_COUNT` rejects:**
-  - wrong field counts (12 or 14 fields for type 6; 5 or 7 for type 7; an empty string)
+  - wrong field counts (13 or 15 fields for type 6; 5 or 7 for type 7; an empty string)
+  - a 13-field type 6, the shape a script uploaded before T-014 carries
   - a type field that isn't this parser's, checked before the other fields
 - **`NOT_A_NUMBER` rejects:** empty fields, non-numeric fields, int overflow in both directions, and these non-plain forms: a leading or trailing space, a leading `+`, a lone `-`, an embedded NUL. (Leading zeros and `-0` are accepted.)
 - **`OUT_OF_RANGE` rejects:**
@@ -40,7 +42,8 @@ The feature lands in three tasks:
   - `minMove` from 1 up to the whole position range, and not one past it (even and odd ranges; T-013)
   - `maxMove` from `minMove` up to the full range
   - `minGapMs ≥ 100`
-  - speed and acceleration 0–255
+  - the speed rule (T-014): `minSpeed = maxSpeed = 0` (unlimited), or `1 ≤ minSpeed ≤ maxSpeed ≤ 255`; 0 mixed with a non-zero value, min above max, and values outside 0–255 are refused
+  - acceleration 0–255
   - it also re-checks the parser's rules, so a `true` stands on its own
 - a digital channel's zeroed fields parse, but never pass the servo check
 - `RandomParseErrorName` gives every error a distinct name
@@ -78,8 +81,9 @@ Malformed commands aren't bench-tested at any stage. AstrOs.Server T-008 rounds 
   - a servo span's next change waits for the larger of the drawn gap and the move's travel, in either direction, with and without acceleration, with the distance computed in 64 bits as `floor(|Δpct| × rangeUs / 100) + 1` µs, which is never short of what `GetRelativeRequestedPosition` maps (checked for every forced 1 % and 10 % move on eight channel ranges, plain and inverted); `rangeUs <= 0` disables the stretch; a span starting outside its range measures its first move from where it actually is
 - **`PercentFromPosition`:** round-trips `GetRelativeRequestedPosition` within ±1 %, plain and inverted (undoing MaestroModule's `100 − p`), on full and trimmed channels; clamps to 0–100; a channel with `maxUs <= minUs` reads as 0 (100 inverted)
 - **span table:**
-  - the first change is at the start; toggles alternate from the initial level; servo changes carry the target, speed and acceleration, and each move starts from the last target
-  - gaps are drawn for every change, toggle and servo; a servo change draws direction, size, then gap
+  - the first change is at the start; toggles alternate from the initial level; servo changes carry the target, the move's drawn speed and the acceleration, and each move starts from the last target
+  - gaps are drawn for every change, toggle and servo; a servo change draws direction, size, speed, then gap (T-014). Min speed = max speed takes no draw, so a fixed-speed span draws exactly what it did before T-014; a real range takes one draw per move, and a seeded run stays inside it and reaches both ends
+  - the travel stretch uses the move's drawn speed: a drawn speed of 1 stretches the gap to the travel at speed 1
   - the next change is scheduled from when the pass ran, so a late pass never causes a burst of catch-up changes
   - a span with the same key (type, module, channel) replaces the old one, even behind a free slot or when the table is full, and starts from its own initial position; a key that differs in any of type, module or channel makes a new span
   - a full table rejects a new key and leaves every span running; a span that ends frees its slot
@@ -95,8 +99,8 @@ T-008 adds no bench cases either: nothing on the controller calls the table unti
 `test/test_native/astros_random_span_admission_tests.cpp` covers the random-effects task's pure decisions (`RandomSpanAdmission.hpp`):
 
 - **building a span from a Maestro command and the channel's snapshot:**
-  - a servo copies every field, takes `rangeUs` from the *channel's* µs range (not the span's percents), and starts from `PercentFromPosition(lastPos)`, inversion undone (20 % plain is 80 % inverted)
-  - a digital channel starts from `lastPos >= 1500` (2500, 1500 high; 1499, 500, 0 low) and leaves every servo field zero, even when the command carries some; any one non-zero servo field flags the config mismatch, and the span still runs as a toggle
+  - a servo copies every field (min and max speed included), takes `rangeUs` from the *channel's* µs range (not the span's percents), and starts from `PercentFromPosition(lastPos)`, inversion undone (20 % plain is 80 % inverted)
+  - a digital channel starts from `lastPos >= 1500` (2500, 1500 high; 1499, 500, 0 low) and leaves every servo field zero, even when the command carries some; any one non-zero servo field (min speed or max speed alone included) flags the config mismatch, and the span still runs as a toggle
   - rejects, in order: disabled channel (servo and digital); servo with `maxPos <= minPos` (1 µs of range is accepted; reported before any field check); a digital span on a servo channel (positions and moves all 0, whatever speed and accel say); invalid servo fields (one non-zero position or move is "invalid", not "mismatch"); a span of 20 ms or less (the end guard), Maestro and GPIO
 - **GPIO:** key `{GPIO_RANDOM, 0, channel}`, starting from the level `GpioModule` last set
 - **too late:** a span dispatched at 1000 for 5000 ms is accepted until 5979 and rejected from 5980; the same across the `uint32` wrap
@@ -114,10 +118,11 @@ T-008 adds no bench cases either: nothing on the controller calls the table unti
 ### Bench preconditions
 
 - Firmware from a branch with T-009 on the master (and on the padawan for case 9), built with `PLATFORMIO_BUILD_FLAGS="-D ASTROS_VERBOSE_COMMANDS"` (T-011): without it the per-command lines (`… command val`, `Sending Command` (GPIO, I2C), `Queueing servo command`, `Setting servo …`, `I2C Command received on queue`) are compiled out. Monitor the master with `pio device monitor -e metro_s3`.
-- AstrOs.Server with its T-007, T-008 and T-009. Insert span rows by hand with the SQL shape in AstrOs.Server `.docs/qa/random-span-events.md` case 8 (GPIO span: `module_type 3`, `module_sub_type 301`; Maestro span: `module_type 1`, `module_sub_type 104`, data JSON with `channel`, gaps, positions, moves, speed and acceleration). Set `scripts.duration_ds` to the latest span end, and keep every span within `0 ≤ time < end_time ≤ 6000`. Deploy the script to the controllers, then run it.
+- AstrOs.Server with its T-007, T-008 and T-009. With T-014 firmware, every Maestro random-span case (2–13) needs AstrOs.Server with its T-032, and case 9's padawan needs T-014 too: an older server sends the 13-field type 6, which T-014 skips. The reverse also fails: a board on firmware before T-014 skips every 14-field type 6 a T-032 server sends, digital toggles included. Flash every board with T-014 firmware before running these cases. Insert span rows by hand with the SQL shape in AstrOs.Server `.docs/qa/random-span-events.md` case 8 (GPIO span: `module_type 3`, `module_sub_type 301`; Maestro span: `module_type 1`, `module_sub_type 104`, data JSON with `channel`, gaps, positions, moves, `"minSpeed":…,"maxSpeed":…` (since AstrOs.Server T-032, in place of `"speed":…,"acceleration":…`; a row in the old shape is skipped at upload as `ParametersInvalid`)). Set `scripts.duration_ds` to the latest span end, and keep every span within `0 ≤ time < end_time ≤ 6000`. Deploy the script to the controllers, then run it.
+- Re-upload every script after flashing. One uploaded before T-014 holds 13-field type-6 commands, which this firmware logs and skips (`Random span skipped (parse FIELD_COUNT): 6|…`).
 - Useful log lines (master console):
   - `Random span command val: 6|…` / `7|…`: the dispatch loop handed the span over
-  - `Random span started: GPIO ch C, N ms, gaps A-B ms` / `Maestro M ch C servo, … speed S, accel A` / `… digital …`
+  - `Random span started: GPIO ch C, N ms, gaps A-B ms` / `Maestro M ch C servo, N ms, gaps A-B ms, speed S1-S2, accel 0` / `… digital …`
   - every change then shows as a normal command: `Sending Command => 5|0|C|1` (GpioModule) or `Queueing servo command => 1|0|M|C|…` plus `Setting servo …` (MaestroModule)
   - `Random span skipped (<reason>): <raw command>`: any reject
   - `Panic: stopped N random span(s), dropped M queued` / `Config reload: stopped …`
@@ -141,7 +146,7 @@ T-008 adds no bench cases either: nothing on the controller calls the table unti
 
 ### 3. Servo twitch
 
-1. A servo span: positions 35–65 %, move 2–8 %, gaps 200–800 ms, speed 0, 20 s.
+1. A servo span: positions 35–65 %, move 2–8 %, gaps 200–800 ms, min speed 0 and max speed 0, 20 s.
 2. **Pass:** small irregular twitches; every `1|0|M|C|<pct>|0|0` has a percent from 35 to 65; consecutive targets differ by 2–8 % (except the first move if the servo started outside 35–65 %). After the span the servo releases on its normal deadline.
 3. **Load check** (acceptance criterion): repeat with a 100 ms min gap (gaps 100–200 ms) for 60 s. **Pass:** no `Random Effects Stack HWM`, `Animation Dispatch Stack HWM` or task-watchdog line, and `RAM left` stays flat (within a few hundred bytes) across the minute.
 
@@ -152,13 +157,12 @@ T-008 adds no bench cases either: nothing on the controller calls the table unti
 
 ### 5. Slow servo
 
-1. A servo span with speed 5, gaps 100–200 ms, move 20 %.
+1. A servo span with min speed 5 and max speed 5, gaps 100–200 ms, move 20 %.
 2. **Pass:** each move visibly completes before the next starts; the logged commands are spaced by the travel time, far more than 200 ms.
 
-### 5b. Accelerated short moves
+### 5b. Accelerated short moves (retired)
 
-1. Speed 0, accel 3, move 5–10 %, gaps 100–200 ms.
-2. **Pass:** each move still completes before the next starts (a 10 % move on a 2000 µs channel is modeled at ~925 ms).
+Retired by T-014: the server always sends acceleration 0 for a random span, so it can't produce this case. The acceleration math stays covered by the `MoveTravelMs` native tests and `TableServoGapStretchedByAcceleratedTravel`.
 
 ### 6. Panic mid-span
 
@@ -205,6 +209,7 @@ Since T-012 two Maestro spans no longer fill the servo queue in a normal build, 
 1. A 20 s script with three GPIO spans and four Maestro digital spans (outputs with nothing connected), every one with gaps 20–40 ms, plus scripted point events during the spans: a GPIO channel set high at 5 s and low at 10 s, a servo move at 7 s, and a servo Home at the end time.
 2. Run it with the master console captured (the ESP log prefix carries milliseconds since boot).
 3. **Pass:**
+   - seven `Random span started` lines and no `Random span skipped`, so all seven spans make the load
    - each scripted event's dispatch line is followed by its execution line within about 250 ms for GPIO and 450 ms for servo
      - dispatch lines are `GPIO command val: …` / `Maestro command val: …`, carrying the command as the script holds it, delay field included, e.g. `5|2000|0|1`
      - execution lines are `Sending Command => …` / `Queueing servo command => …`, with the same string
@@ -220,12 +225,21 @@ Since T-012 two Maestro spans no longer fill the servo queue in a normal build, 
 Needs firmware with T-013 and AstrOs.Server with its T-027, which lets the dialog save a min move past half.
 
 1. Set the servo channel's home to 40 % of its range (1300 µs on a 500–2500 µs channel), not inverted, and sync the config so the servo homes there.
-2. A servo span on that channel: positions 0–100 %, move 70 % with no max, gaps 1000–2000 ms, speed 0, 20 s. Run it.
+2. A servo span on that channel: positions 0–100 %, move 70 % with no max, gaps 1000–2000 ms, min speed 0 and max speed 0, 20 s. Run it.
 3. **Pass:**
    - `Random span started: Maestro M ch C servo, …`, then the first `Queueing servo command => 1|0|M|C|100|0|0`. The span starts at 40 % (39–41 % after the µs round trip), where neither direction has room for 70 %, and 100 % is the farther limit.
    - every later target is at least 70 % from the one before it, so the targets alternate between 0–30 % and 70–100 %.
 4. **Optional:** home at 70 % (1900 µs on a 500–2500 µs channel), then run the span again. The first target is 0 %: from 70 % only down has room for 70 %. On a channel where 70 % reads back as 71 %, the first target is 0 % or 1 %. A home at 50 % is a tie, so either limit passes.
-5. **Fail:** a first target anywhere but 100 %, or a later move under 70 %. `Random span skipped (invalid servo fields for Maestro M ch C): 6|…` and a still servo mean the controller runs firmware without T-013, which refuses a min move past half.
+5. **Fail:** a first target anywhere but 100 %, or a later move under 70 %. `Random span skipped (invalid servo fields for Maestro M ch C): 6|…` and a still servo mean firmware without T-013, which refuses a min move past half. With a T-032 server that firmware logs `Random span skipped (parse FIELD_COUNT): 6|…` instead, as does a script uploaded before the flash.
+
+### 13. Speed range (T-014)
+
+Needs firmware with T-014 and AstrOs.Server with its T-032, with every script re-uploaded after flashing.
+
+1. A servo span over 0–100 %, move 20 % to no max, gaps 400–1500 ms, min speed 20 and max speed 80, 20 s. Run it.
+2. **Pass:** `Random span started: Maestro M ch C servo, …, speed 20-80, accel 0`. The moves visibly vary in speed, and none is cut off before it arrives. The logged `Queueing servo command => 1|0|M|C|pct|speed|0` speeds vary within 20–80.
+3. Set min speed 0 and max speed 0, re-upload, and run it again. **Pass:** `… speed 0-0, accel 0`, every `Queueing servo command => 1|0|M|C|pct|0|0` carries speed 0, and every move runs at full speed.
+4. **Fail:** a speed outside 20–80, the same speed on every move, or a move cut off by the next. `Random span skipped (parse FIELD_COUNT): 6|…` with a 13-field command means the script was uploaded before the flash, or by a server without T-032; re-upload it from a T-032 server.
 
 ### Edge cases and negative checks
 

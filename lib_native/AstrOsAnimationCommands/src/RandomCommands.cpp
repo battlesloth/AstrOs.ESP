@@ -12,7 +12,7 @@
 
 namespace
 {
-    constexpr size_t MAESTRO_RANDOM_FIELDS = 13;
+    constexpr size_t MAESTRO_RANDOM_FIELDS = 14;
     constexpr size_t GPIO_RANDOM_FIELDS = 6;
 
     constexpr int MIN_GAP_MS = 20;
@@ -138,8 +138,9 @@ RandomMaestroParseResult ParseRandomMaestroCommand(const std::string &val)
     cmd.maxPos = f[8];
     cmd.minMove = f[9];
     cmd.maxMove = f[10];
-    cmd.speed = f[11];
-    cmd.acceleration = f[12];
+    cmd.minSpeed = f[11];
+    cmd.maxSpeed = f[12];
+    cmd.acceleration = f[13];
 
     if (!MaestroTargetAndGapsValid(cmd))
     {
@@ -193,7 +194,11 @@ bool RandomServoFieldsValid(const RandomMaestroCommand &cmd)
     bool moveValid = cmd.minMove >= 1 && cmd.minMove <= range &&
                      (cmd.maxMove == 0 || (cmd.maxMove >= cmd.minMove && cmd.maxMove <= range));
 
-    return moveValid && cmd.minGapMs >= MIN_SERVO_GAP_MS && InMotionRange(cmd.speed) && InMotionRange(cmd.acceleration);
+    // 0 (unlimited) only as a pair: a range from 0 would mix "unlimited" into it.
+    bool speedValid = (cmd.minSpeed == 0 && cmd.maxSpeed == 0) ||
+                      (cmd.minSpeed >= 1 && cmd.minSpeed <= cmd.maxSpeed && cmd.maxSpeed <= MAX_MAESTRO_MOTION);
+
+    return moveValid && speedValid && cmd.minGapMs >= MIN_SERVO_GAP_MS && InMotionRange(cmd.acceleration);
 }
 
 const char *RandomParseErrorName(RandomParseError error)

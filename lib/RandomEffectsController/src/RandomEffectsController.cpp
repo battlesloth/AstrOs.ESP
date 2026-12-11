@@ -279,9 +279,9 @@ void RandomEffectsController::startSpan(const QueuedSpan &msg, const SpanStart &
     }
     else if (span.isServo)
     {
-        ESP_LOGI(TAG, "Random span started: Maestro %d ch %d servo, %d ms, gaps %d-%d ms, speed %d, accel %d",
-                 span.key.module, span.key.channel, span.spanMs, span.minGapMs, span.maxGapMs, span.speed,
-                 span.acceleration);
+        ESP_LOGI(TAG, "Random span started: Maestro %d ch %d servo, %d ms, gaps %d-%d ms, speed %d-%d, accel %d",
+                 span.key.module, span.key.channel, span.spanMs, span.minGapMs, span.maxGapMs, span.minSpeed,
+                 span.maxSpeed, span.acceleration);
     }
     else
     {

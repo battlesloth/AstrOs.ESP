@@ -15,7 +15,7 @@ enum class RandomParseError
     OUT_OF_RANGE  // a negative module/channel, or an all-spans gap/span rule (§ C) is broken
 };
 
-// 6|delta|maestroIdx|channel|spanMs|minGapMs|maxGapMs|minPos|maxPos|minMove|maxMove|speed|accel
+// 6|delta|maestroIdx|channel|spanMs|minGapMs|maxGapMs|minPos|maxPos|minMove|maxMove|minSpeed|maxSpeed|accel
 //
 // A NONE parse guarantees module/channel >= 0 and the all-spans gap rules.
 // minPos..acceleration are checked only by RandomServoFieldsValid; on a digital
@@ -30,8 +30,9 @@ struct RandomMaestroCommand
     int minPos;
     int maxPos;
     int minMove;
-    int maxMove; // 0 = no max (the same as maxPos - minPos)
-    int speed;
+    int maxMove;  // 0 = no max (the same as maxPos - minPos)
+    int minSpeed; // each move's speed is uniform in [minSpeed, maxSpeed], no draw when equal; 0 and 0 = unlimited
+    int maxSpeed;
     int acceleration;
 };
 

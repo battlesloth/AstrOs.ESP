@@ -24,7 +24,7 @@ What to run on hardware before cutting a release. The steps live in the feature 
 | Changed | Run |
 |---|---|
 | `MaestroModule`, `AstrOsServoUtils`, the servo-config parser, the serial-channel tasks | `maestro-servo-release.md`, all cases |
-| `AstrOsRandomEffects`, `RandomEffectsController` | `random-span-events.md`, all bench cases |
+| `AstrOsRandomEffects`, `RandomEffectsController`, `RandomCommands` (`AstrOsAnimationCommands`) | `random-span-events.md`, all bench cases |
 | Dispatch loop, `AnimationController`, `AstrOsAnimationEngine` | `code-review-phase-c.md` § 2; `random-span-events.md` case 11 |
 | `GpioModule` | `random-span-events.md` cases 1 and 11 |
 | `I2cModule`, `I2cMaster`, display | `code-review-phase-c.md` §§ 1, 3 |
@@ -89,11 +89,11 @@ Cases from the table above. Use the RC build unless a case reads a per-command l
 
 ### v1.3.0
 
-**Since v1.2.2:** T-007–T-009 (random spans), T-010 (per-channel release), T-011 (verbose logs), T-012 (serial-channel drain), T-013 (a random min move up to the whole range).
+**Since v1.2.2:** T-007–T-009 (random spans), T-010 (per-channel release), T-011 (verbose logs), T-012 (serial-channel drain), T-013 (a random min move up to the whole range), T-014 (a random speed range).
 
 **Unchanged since v1.2.2** (as of 801adfb; re-check at the RC): `AstrOsEspNow*`, `Ota*`, `AstrOsMessaging`, `AstrOsSerialProtocol`, `AnimationController`, `AstrOsAnimationEngine`, `I2cMaster`, `Pca9685`, `AstrOsDisplay`, `sdkconfig`, `platformio.ini`, partitions. So the full OTA and ESP-NOW plans are not re-run: blocks A and B cover them.
 
-**Server:** AstrOs.Server with T-014, which cases 17–19, 21 and 23 and steps A.2 and F.2 need, and T-027, which random spans case 12 needs.
+**Server:** AstrOs.Server with T-014, which cases 17–19, 21 and 23 and steps A.2 and F.2 need, T-027, which random spans case 12 needs, and T-032, which every Maestro random-spans case needs on this firmware and case 13 tests. Re-upload every script after flashing: this firmware (ESP T-014) refuses the old 13-field type 6.
 
 | Block | Cases | Build | Result |
 |---|---|---|---|
@@ -103,11 +103,11 @@ Cases from the table above. Use the RC build unless a case reads a per-command l
 | C | Maestro 7c; random spans 6, 9 | verbose | |
 | D | Maestro 1, 2, 2b, 6, 9, 11, 22, 23 | RC | |
 | D | Maestro 3–5, 10, 12–19, 21 | verbose | |
-| D | Random spans 1–5b, 7, 8, 10–12; `code-review-phase-c.md` § 2 | verbose | |
+| D | Random spans 1–5, 7, 8, 10–13; `code-review-phase-c.md` § 2 | verbose | |
 | E | Overnight soak | RC | |
 | F | Rollback to v1.2.2 | RC → v1.2.2 → RC | |
 
-Maestro 17–23 are T-010's joint bench with AstrOs.Server T-014: passing them here closes T-010. Random spans 12 is T-013's bench with AstrOs.Server T-027. It passed during T-027's QA walk (2026-12-07, Jeff), which closed T-013; here it is a regression check.
+Maestro 17–23 are T-010's joint bench with AstrOs.Server T-014: passing them here closes T-010. Random spans 12 is T-013's bench with AstrOs.Server T-027. It passed during T-027's QA walk (2026-12-07, Jeff), which closed T-013; here it is a regression check. Random spans 13 is T-014's bench with AstrOs.Server T-032; it runs during T-032's QA walk, and here it is a regression check. Case 5b is retired (T-014).
 
 **Not covered** (Jeff, 2026-11-23: none of this hardware is available). The release notes must say so:
 - **`lolin_d32_pro`:** builds and ships, but isn't run on hardware.
