@@ -5,7 +5,7 @@ per-instance channel state that backs it (T-002), the locking between the shutdo
 and the command paths (T-003), panic stop reaching the Maestro (T-004), and the other half
 of the lifecycle — re-energizing a released servo where it is so the next scripted move
 honours speed/accel (T-006, cases 12–16), the per-channel release time (T-010, cases 17–23),
-and disabled channels, which scripts never move (T-015, cases 24–28).
+and disabled channels, which scripts never move (T-015, cases 24–29).
 
 Re-energize (T-006): a released servo has no position as far as the Maestro is concerned, so
 it jumps straight to the first target it receives. Every scripted move therefore sends a
@@ -328,47 +328,72 @@ speed 5 → 26.25 s (26.4 s), speed 5 / accel 1 → 26.89 s (26.84 s) — pass.
 "Disabled" means a script never moves the channel (Jeff, 2026-12-11). The test slider still does.
 
 **Preconditions:**
-- AstrOs.Server `develop`. Until its 1.4.0 it still uploads point events on a disabled Maestro channel, which these cases need. Its scripter can't open a script that uses a disabled channel, so build and save each script while every channel is enabled, then upload and run it from the Scripts page.
-- An RC build is enough: the T-015 lines are a warning and an INFO line, not verbose per-command lines. A verbose build also shows each command's `Queueing servo command`.
-- **The output** below is a Maestro channel set to Output on the Modules page, with an LED or relay on it. It is not an ESP GPIO channel: the server refuses a disabled ESP GPIO channel's events (AstrOs.Server T-026). Its `0x<mask>` bit is `1 << <channel number>`.
-- Script **T-015 QA**: Right Pan (ch1) to 0 % at 1 s and 100 % at 3 s; ch6 the same; the output on at 2 s and off at 4 s.
-- Script **T-015 QA output on**: the output on at 1 s, and nothing after it.
-- Script **T-015 QA output off**: the output off at 1 s, and nothing after it. On a Default High output, off is low, its active level.
-- The disabled state is in the synced config: each case sets a channel to Disabled on the Modules page, saves, and syncs the config. The script itself doesn't change, so re-enabling needs no new upload.
+- **The output** below is a Maestro channel set to Output on the Modules page, with an LED or relay on it. It is not an ESP GPIO channel: the server refuses a disabled ESP GPIO channel's events (AstrOs.Server T-026). Its `0x<mask>` is `1 << <channel number>` in six upper-case hex digits: on ch0 it is `0x000001`, on ch7 `0x000080`.
+- Three scripts, built and saved in the scripter, then **uploaded while every channel is enabled**. Scripts stay on the SD card through a config sync, so each case disables channels after the upload and never re-uploads. In this order the cases also run against an AstrOs.Server that refuses uploads with point events on a disabled Maestro channel (its 1.4.0).
+  - **T-015 QA**: Right Pan (ch1) to 0 % at 1 s and 100 % at 3 s; ch6 the same; the output High at 2 s and Low at 4 s.
+  - **T-015 QA output High**: the output High at 1 s, and nothing after it.
+  - **T-015 QA output Low**: the output Low at 1 s, and nothing after it.
+
+  High and Low are the scripter's levels for a Maestro output (2500 and 500 µs), sent as they are: on a Default High output, Low is its active level.
+- An RC build is enough: the T-015 lines are warnings and INFO lines. A verbose build also shows each command's `Queueing servo command`.
+- The disabled state is in the synced config: each case sets a channel to Disabled on the Modules page, saves, and syncs the config.
+- **Pulse checks** (cases 27 and 29): a 30 ms low pulse is a visible blink on an LED and a click on a relay. Check your rig shows one before trusting a Pass: with the output Enabled and Default High, open its Test, Enable Test, and flick the slider down to 500 and straight back. If you can't see or hear that, mark the no-pulse steps Skip, not Pass.
 
 24. **A disabled servo ignores a script, and re-enabling restores it** (T-015)
-   - Set Right Pan (ch1) to Disabled, save and sync. Upload **T-015 QA** and run it.
-   - Expected: ch6 moves as scripted, and ch1 doesn't move. The console shows `QueueCommand: channel 1 on module 1 is disabled, command ignored: <command>` once for each of ch1's two events. On a verbose build there is also no `Setting servo 1 on module 1` line (an RC build never prints that line).
-   - Set ch1 back to Servo, save and sync, and run the script again without re-uploading it.
+   - Set Right Pan (ch1) to Disabled, save and sync.
+   - Expected: no `drove disabled outputs` line (ch1 is a servo).
+   - Run **T-015 QA**.
+   - Expected: ch6 moves as scripted, and ch1 doesn't move. The console shows one `QueueCommand: channel 1 on module 1 is disabled, commands for it are ignored until a config enables it (first: <command>)`, for ch1's first event only. On a verbose build there is also no `Setting servo 1 on module 1` line.
+   - Wait 6 s after the run ends.
+   - Expected: no `Turning off servo 1 on module 1` line (ch6's is fine). An ignored command arms no release.
+   - Run **T-015 QA** again.
+   - Expected: ch1 still doesn't move, and no new warning: one per channel per config.
+   - Sync again with ch1 still Disabled, and run **T-015 QA**.
+   - Expected: the warning appears once more (a config load re-arms it).
+   - Set ch1 back to Servo, save and sync, and run **T-015 QA**.
    - Expected: ch1 moves at 1 s and 3 s, with no warning.
 
 25. **A disabled output ignores a script** (T-015; human-gated on a relay or LED)
-   - With the output off, set it to Disabled, save and sync.
-   - Expected: if case 24's runs drove it, the sync logs `HomeServos: module 1 drove disabled outputs 0x<mask> to their off level`. It is off already, so nothing visible changes.
+   - Case 24's runs left the output Low, driven by the script. Set it to Disabled, save and sync.
+   - Expected: `HomeServos: module 1 drove disabled outputs 0x<mask> to their off level`. The output is at its off level already, so nothing visible changes.
    - Run **T-015 QA**.
-   - Expected: the output never changes, while both servos move. One `… is disabled, command ignored: …` warning for each of its two events.
+   - Expected: the output never changes, while both servos move. One `… is disabled, commands for it are ignored until a config enables it (first: …)` warning names the output's channel.
+   - Sync again with it still Disabled.
+   - Expected: no `drove disabled outputs` line. An ignored command doesn't mark the output driven.
    - Set it back to Output, save and sync.
 
 26. **The test slider still moves a disabled channel** (T-015; Jeff: scripts only)
    - Set ch1 to Disabled, save and sync. Open ch1's Test on the Modules page and drag the slider.
    - Expected: ch1 follows the slider and releases ~5 s after the last move, as in case 1. No `is disabled` warning.
    - Set ch1 back to Servo, save and sync.
+   - Set the output to Disabled, save and sync. Open its Test, Enable Test, and drag the slider to 2500 (human-gated on a relay or LED).
+   - Expected: the output goes High. No `is disabled` warning.
+   - Sync again with it still Disabled.
+   - Expected: the output goes back Low, with `drove disabled outputs 0x<mask>`: the slider marked it driven.
+   - Set it back to Output, save and sync.
 
 27. **A reload drives a driven output off once** (T-015; human-gated on a relay or LED)
-   - Upload **T-015 QA output on** and run it, so the output stays on. Then set the output to Disabled, save and sync.
-   - Expected: after `Homing Servos`, the output goes back to its off level, the level it shows after a boot. The console shows `HomeServos: module 1 drove disabled outputs 0x<mask> to their off level`, where the mask has only the output's channel bit.
+   - Run **T-015 QA output High**, so the output stays High. Then set it to Disabled, save and sync.
+   - Expected: after `Homing Servos`, the output goes back Low, its off level. The console shows `HomeServos: module 1 drove disabled outputs 0x<mask> to their off level` with only the output's bit, and no `could not drive disabled outputs` ERROR.
    - Sync again without running anything.
-   - Expected: no `drove disabled outputs` line, and the output doesn't change.
-   - **Default High** (the Modules page's name for an inverted output), if the output can be set so: set it to Output with Default High, save and sync. Upload **T-015 QA output off** and run it, so the output is low. Then set it to Disabled, save and sync.
-   - Expected: the output goes back high, its off level, with the same `drove disabled outputs` line.
-   - Set it to Output with Default High, save and sync. Run **T-015 QA output on**, which leaves it high, already its off level. Then set it to Disabled, save and sync.
-   - Expected: the `drove disabled outputs` line, and the output stays high with no flicker or relay click. The drive-off sends no target-0 frame, which would pulse it low (T-015 amendment).
+   - Expected: no `drove disabled outputs` line, and the output doesn't change: nothing drives it again.
+   - **Default High** (the Modules page's name for an inverted output): set it to Output with Default High, save and sync. The output goes High.
+   - Run **T-015 QA output Low**, so the output is Low, its active level. Then set it to Disabled, save and sync.
+   - Expected: the output goes back High, its off level, with the same `drove disabled outputs` line.
+   - Set it to Output with Default High, save and sync. Run **T-015 QA output High**, which leaves it High, already its off level. Then set it to Disabled, save and sync.
+   - Expected: the `drove disabled outputs` line, and the output stays High with no blink or relay click (see **Pulse checks**). The drive-off sends no target-0 frame, which would pulse it Low (T-015 amendment).
    - Set it back to Output without Default High, save and sync.
 
 28. **An output changed to Servo and disabled in one save gets one off** (T-015 amendment; human-gated on a relay or LED)
-   - Upload **T-015 QA output on** and run it, so the output stays on. On the Modules page set the output to Servo, then to Disabled (disabling keeps the last type), and save and sync.
-   - Expected: no `drove disabled outputs` line. Within about one `CheckServos` tick after `Homing Servos`, `CheckServos: module 1 sent offs to channels 0x<mask> left energized by a reload` names the channel, and the output goes low (target 0).
+   - Run **T-015 QA output High**, so the output stays High. On the Modules page set the output to Servo, then to Disabled (disabling keeps the last type), and save and sync.
+   - Expected: no `drove disabled outputs` line. Soon after `Homing Servos` (up to one ~300 ms `CheckServos` tick), `CheckServos: module 1 sent offs to channels 0x<mask> left energized by a reload` names the channel, and the output goes Low (target 0). As in case 23, one `CheckServos: serial queue full on module 1, channels 0x<mask> retry next tick` WARN just before the INFO line still passes.
    - Set it back to Output, save and sync.
+
+29. **Homing doesn't pulse an enabled Default High output** (T-015 amendment; human-gated on a relay or LED)
+   - Set the output to Output with Default High, save and sync. It goes High.
+   - Sync twice more, then reboot the ESP the output's Maestro is on (power-cycle the ESP alone; the Maestro stays powered).
+   - Expected: the output stays High through each sync and the boot, with no blink or relay click (see **Pulse checks**). Homing sends an output no target-0 frame; since T-012's 30 ms hold, that frame held a Default High output Low for 30 ms or more on every boot and sync. If the Maestro's red error LED is lit after the reboot, a serial glitch while the ESP booted may have applied the channel's startup/error setting: note it and repeat the reboot rather than marking Fail.
+   - Set it back to Output without Default High, save and sync.
 
 ## Edge cases / negative tests
 
@@ -393,19 +418,30 @@ speed 5 → 26.25 s (26.4 s), speed 5 / accel 1 → 26.89 s (26.84 s) — pass.
   reload itself).
 - **A script keeps commanding a channel the sync just disabled** (T-010, T-015): a script still
   running during the sync commands ch1 after the reload. Since T-015 each of those commands is
-  ignored with a `… is disabled, command ignored: …` warning, so the first `CheckServos` tick
+  ignored (the first with a `… is disabled, commands for it are ignored …` warning), so the first `CheckServos` tick
   after loading always sends the reload off: one `left energized by a reload` line names ch1, and
   ch1 stays released for the rest of the script. A ch1 command during the SD read is dropped after
   the 50 ms state wait, as before. Other channels' moves aren't cut short. (Before T-015 the
   script's next move raced that tick and could re-energize ch1.)
 - **…and the sync made that channel a disabled digital output** (T-010, PR #66 review; T-015): on
   the server set ch1 to Output, then to Disabled (disabling keeps the last type), and sync while
-  ch1 is energized and a script keeps commanding it. `CheckServos` never releases a digital
-  channel, so the reload off goes out whichever comes first: a `left energized by a reload` line
-  always names ch1, and it cuts the level a command set just before it. Since T-015 the commands
-  after it are ignored with the warning, so the output stays at the level the off left. ch1 was
-  a servo before the reload, so no `drove disabled outputs` line names it. (Before T-015 a command
-  after the off drove the output again.)
+  ch1 is energized and a script keeps commanding it. ch1 was a servo before the reload, so it is
+  T-010's reload release: the first `CheckServos` tick after loading sends its off, a
+  `left energized by a reload` line names ch1, and no `drove disabled outputs` line does. Every
+  command for ch1 after the reload is ignored, so nothing drives the output again and it stays at
+  the level the off left. (Before T-015 a command after the off drove the output again.)
+- **A reboot forgets which outputs were driven** (T-015; Jeff: documented, not fixed): run
+  **T-015 QA output High**, reboot the ESP alone (or OTA it; the Maestro stays powered), then set
+  the output to Disabled, save and sync. Expected: no `drove disabled outputs` line, and the output
+  stays High: the drive-off covers outputs driven since the previous reload, and a boot starts
+  with none. A droid OTA'd from 1.2.x can be left this way. Recovery, any of: drag the output's
+  Test slider to its off level (500, or 2500 for Default High); set it to Output, sync (homing
+  sets the off level), then back to Disabled and sync; or power-cycle the Maestro.
+- **A drive-off that can't be queued** (T-015; not reproducible on the bench, a full serial queue
+  or a mutex timeout during homing): an ERROR, `HomeServos: module M could not drive disabled
+  outputs 0x… to their off level (retried at the next config sync)`, and the next sync drives it
+  off. `(not retried: state busy)` instead means the state lock was also held; sync again after
+  driving it with the Test slider.
 - **Slider message with channel outside 0–23** (hand-crafted: 24, -1, and 256 — the last two
   would wrap to 255 and 0 if narrowed to a byte before the check): `Invalid channel N` error
   logged with the value as sent, no command sent, no crash. The check runs on the parsed `int`

@@ -129,13 +129,14 @@ int WorstCaseTravelMs(int speed, int acceleration);
 /// @return deadline in milliseconds
 int ServoReleaseDeadlineMs(int speed, int acceleration, int floorMs);
 
-/// @brief Of the servos a config reload left energized (`pending`), which still
-/// need an off, judged on the live channel state (StepReloadRelease calls it on
-/// each CheckServos tick with a pending bit, outside loading). A servo that is tracked `on` again — re-armed by
-/// homing or by a new command — needs none: its normal release takes over. Neither does an enabled digital channel:
-/// homing set its level, and an off frame would undo it. One the new config disabled, or that homing failed to re-arm,
-/// is otherwise never released. That includes a disabled digital channel the slider has just driven (since T-015 a
-/// script command can't): CheckServos never releases a digital channel, so its `on` promises nothing.
+/// @brief Of the channels a config reload left driven (`pending`: energized servos, T-010, and
+/// driven outputs it made disabled servos, T-015), which still need an off, judged on the live channel state
+/// (StepReloadRelease calls it on each CheckServos tick with a pending bit, outside loading). A servo that is tracked
+/// `on` again — re-armed by homing, a new command (enabled channels only, since T-015) or the slider — needs none: its
+/// normal release takes over. Neither does an enabled digital channel: homing set its level, and an off frame would
+/// undo it. One the new config disabled, or that homing failed to re-arm, is otherwise never released. That includes a
+/// disabled digital channel the slider has just driven (since T-015 a script command can't): CheckServos never releases
+/// a digital channel, so its `on` promises nothing.
 /// @param pending bit i set if channel i was energized when a reload reset its tracking
 /// @param channels the live channels
 /// @param count number of channels (at most 32)
@@ -143,13 +144,16 @@ int ServoReleaseDeadlineMs(int speed, int acceleration, int floorMs);
 uint32_t ChannelsToReleaseAfterReload(uint32_t pending, const servo_channel *channels, int count);
 
 /// @brief The level a digital (on/off) Maestro channel is off at, in µs: 500, or
-/// 2500 when the channel is inverted. HomeServos homes an enabled digital channel
-/// here, and a reload drives a disabled one here once (T-015).
-int DigitalOffLevelMs(bool inverted);
+/// 2500 when the channel is inverted (Default High). HomeServos homes an enabled
+/// digital channel here, and a reload drives a disabled one it found driven here
+/// once (T-015).
+int DigitalOffLevelUs(bool inverted);
 
 /// @brief The channels a command or the slider drove as digital outputs since the last
-/// reload: `on` with `isServo` false. LoadConfig reads it from the old config, before
-/// the copy resets `on` (T-015). A servo that is `on` is T-010's pending release instead.
+/// reload parsed them (since boot for entries above the config's highest id, or after
+/// a failed read), or a drive-off the last reload couldn't send: `on` with `isServo` false. An output driven before the
+/// controller last booted isn't known: `channels` start `{}`. LoadConfig reads it from the old config, before the copy
+/// resets `on` (T-015). A servo that is `on` is T-010's pending release instead.
 /// @param channels the channels under the config about to be replaced
 /// @param count number of channels (at most 32)
 /// @return bit i set for each driven output
@@ -157,8 +161,8 @@ uint32_t ChannelsDrivenAsDigital(const servo_channel *channels, int count);
 
 /// @brief Of the channels a reload found driven as digital outputs (`drivenDigital`,
 /// from ChannelsDrivenAsDigital on the old config), which the new config (`channels`)
-/// keeps as outputs and disables. Each gets one frame to its off level, with no
-/// pre-position frame, during the reload's homing, because nothing else would undo
+/// keeps as outputs and disables. Each gets one move to its off level (speed,
+/// acceleration and target frames, no pre-position frame) during the reload's homing, because nothing else would undo
 /// its level: homing skips a disabled channel and CheckServos never releases a
 /// digital one (T-015). An enabled channel needs none: homing sets it.
 /// @param drivenDigital bit i set if channel i was driven as a digital output before the reload
@@ -168,7 +172,7 @@ uint32_t ChannelsDrivenAsDigital(const servo_channel *channels, int count);
 uint32_t ChannelsToDriveOffAfterReload(uint32_t drivenDigital, const servo_channel *channels, int count);
 
 /// @brief Of the channels a reload found driven as digital outputs, which the new
-/// config makes disabled servos (one save changed the type and disabled it). LoadConfig
+/// config makes disabled servos (a save made it a servo while it is disabled). LoadConfig
 /// adds them to T-010's pending reload release, so each gets one off (target 0) instead
 /// of a 500/2500 level that nothing would release (T-015 amendment, Jeff, 2026-12-11).
 /// @param drivenDigital bit i set if channel i was driven as a digital output before the reload
@@ -176,6 +180,75 @@ uint32_t ChannelsToDriveOffAfterReload(uint32_t drivenDigital, const servo_chann
 /// @param count number of channels (at most 32)
 /// @return bit i set for each channel to release
 uint32_t ChannelsToReleaseOutputsAfterReload(uint32_t drivenDigital, const servo_channel *channels, int count);
+
+/// What LoadConfig does about the channels a reload changes (T-015): `release`
+/// joins T-010's pendingReloadRelease, `driveOff` goes to HomeServos.
+struct ReloadPlan
+{
+    uint32_t release;  // servos energized before the load, and driven outputs it made disabled servos
+    uint32_t driveOff; // driven outputs it kept as disabled outputs
+};
+
+/// @brief Reads what was energized or driven from `channels` (the old config),
+/// calls `load(channels, count)` to replace them, and classifies against the new
+/// config. The order is the point: the load resets `on`. Each channel to drive off
+/// is marked `on` again, so it stays driven until homing has queued its drive-off:
+/// a homing that never reaches it leaves it for the next reload. Caller holds stateMutex.
+template <typename Load> ReloadPlan PlanReload(servo_channel *channels, int count, Load load)
+{
+    uint32_t energized = 0;
+    for (int i = 0; i < count && i < 32; i++)
+    {
+        if (channels[i].isServo && channels[i].on)
+        {
+            energized |= 1u << i;
+        }
+    }
+    const uint32_t drivenDigital = ChannelsDrivenAsDigital(channels, count);
+    load(channels, count);
+    const ReloadPlan plan{energized | ChannelsToReleaseOutputsAfterReload(drivenDigital, channels, count),
+                          ChannelsToDriveOffAfterReload(drivenDigital, channels, count)};
+    for (int i = 0; i < count && i < 32; i++)
+    {
+        if (plan.driveOff & (1u << i))
+        {
+            channels[i].on = true;
+        }
+    }
+    return plan;
+}
+
+/// How HomeServos moves one channel (T-015).
+enum class HomeKind
+{
+    None,     // not moved
+    Servo,    // an enabled servo, homed
+    Output,   // an enabled output, set to its off level
+    DriveOff, // a disabled output a reload found driven, set to its off level once
+};
+
+struct HomeMove
+{
+    HomeKind kind;
+    int targetUs;      // the target
+    int prePositionUs; // setServoPosition's lastPosUs: 0 sends a target-0 frame first, -1 none
+    int oldSpeed;      // for reconcileLimits after a partial send
+    int oldAccel;
+};
+
+/// @brief Homing's decision for one channel, applying its state change: an
+/// enabled servo is re-armed at home (a target-0 frame first, as homing always
+/// has); an enabled output goes to its off level, and a disabled output with
+/// `driveOff` set goes there once with `on` cleared, both with no pre-position
+/// frame, which on a Default High output would be a low pulse, its active level.
+/// Anything else is left alone, including a disabled servo with `driveOff` set.
+/// Caller holds stateMutex.
+HomeMove PlanHomeMove(servo_channel &channel, bool driveOff);
+
+/// @brief Records that a command for disabled `channel` was ignored; true the
+/// first time since `warned` was last cleared (each config load clears it), so
+/// QueueCommand warns once per channel per config (T-015). Caller holds stateMutex.
+bool MarkDisabledWarned(uint32_t &warned, int channel);
 
 /// How an attempt to queue one channel's off went (mirrors MaestroModule's
 /// enqueue results, plus a send-mutex try-take that failed).

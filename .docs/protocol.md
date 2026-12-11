@@ -346,7 +346,7 @@ Added 2026-11-22 for per-channel servo release times (spec: AstrOs.Server `.docs
 | 8 | `releaseMs` | the minimum time a servo channel stays powered after a move, in whole ms; the server sends 1000–120000; digital channels ignore it |
 
 - **Release rule:** a servo channel powers off at max(`releaseMs`, modeled travel + 10 %).
-- **Disabled (`enabled` 0), firmware ≥ 1.3.0:** script commands and `RUN_COMMAND` for the channel are ignored and logged; homing, panic and random spans skip it; `SERVO_TEST` still moves it, and a servo it moved still releases on its deadline. A reload that disables a channel last driven as a digital output drives it once to its off level (500 µs, or 2500 µs when inverted), with no pre-position frame; if the same reload makes it a servo, it gets one off (target 0) instead.
+- **Disabled (`enabled` 0), firmware ≥ 1.3.0:** script commands and `RUN_COMMAND` for the channel are ignored, with one warning per channel per config load; homing, panic and random spans skip it; `SERVO_TEST` still moves it, and a servo it moved still releases on its deadline. A reload that leaves a channel a disabled digital output drives it once to its off level (500 µs, or 2500 µs when inverted), with no pre-position frame, if a command or `SERVO_TEST` drove it as an output since the previous reload; the controller forgets that across a reboot. If the frame can't be queued, the next reload tries again. A driven output the reload makes a disabled servo gets one off (target 0) instead.
 - **Firmware ≥ 1.3.0:**
   - Accepts 7 or more fields. With 7 fields, `releaseMs` is 5000.
   - An 8th field that isn't a whole number in 1000–120000 keeps the channel, with `releaseMs` 5000 and a warning.

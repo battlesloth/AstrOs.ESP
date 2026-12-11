@@ -355,10 +355,10 @@ TEST(ServoUtils, StepReloadReleaseWaitsWhileLoading)
 
 // T-015: a reload that disables a digital output drives it to its off level
 // once, the level HomeServos homes an enabled digital channel at.
-TEST(ServoUtils, DigitalOffLevelMsIs500Or2500WhenInverted)
+TEST(ServoUtils, DigitalOffLevelUsIs500Or2500WhenInverted)
 {
-    EXPECT_EQ(500, DigitalOffLevelMs(false));
-    EXPECT_EQ(2500, DigitalOffLevelMs(true));
+    EXPECT_EQ(500, DigitalOffLevelUs(false));
+    EXPECT_EQ(2500, DigitalOffLevelUs(true));
 }
 
 // T-015: the outputs a command or the slider drove (`on`, digital) under the
@@ -381,20 +381,21 @@ TEST(ServoUtils, ChannelsDrivenAsDigitalPicksOutputsThatAreOn)
 // new config keeps as a disabled output is driven to its off level.
 namespace
 {
-    servo_channel reloadedChannels[5] = {
+    servo_channel reloadedChannels[6] = {
         channel(false, false, false), // 0: driven, now a disabled output -> drive off
         channel(true, false, false),  // 1: driven, still enabled -> neither (homing sets its level)
         channel(false, false, false), // 2: not driven, disabled -> neither (nothing to undo)
         channel(false, true, false),  // 3: driven as an output, now a disabled servo -> T-010's off
-        channel(true, true, false)    // 4: driven as an output, now an enabled servo -> neither (homing homes it)
+        channel(true, true, false),   // 4: driven as an output, now an enabled servo -> neither (homing homes it)
+        channel(false, true, false)   // 5: not driven, a disabled servo -> neither
     };
     const uint32_t reloadedDriven = (1u << 0) | (1u << 1) | (1u << 3) | (1u << 4);
 } // namespace
 
 TEST(ServoUtils, ChannelsToDriveOffAfterReloadPicksDrivenOutputsTheNewConfigDisables)
 {
-    EXPECT_EQ(1u << 0, ChannelsToDriveOffAfterReload(reloadedDriven, reloadedChannels, 5));
-    EXPECT_EQ(0u, ChannelsToDriveOffAfterReload(0, reloadedChannels, 5));
+    EXPECT_EQ(1u << 0, ChannelsToDriveOffAfterReload(reloadedDriven, reloadedChannels, 6));
+    EXPECT_EQ(0u, ChannelsToDriveOffAfterReload(0, reloadedChannels, 6));
 }
 
 // T-015 amendment (Jeff, 2026-12-11): a driven output the same save turned into
@@ -402,8 +403,14 @@ TEST(ServoUtils, ChannelsToDriveOffAfterReloadPicksDrivenOutputsTheNewConfigDisa
 // nothing would ever release.
 TEST(ServoUtils, ChannelsToReleaseOutputsAfterReloadPicksDrivenOutputsNowDisabledServos)
 {
-    EXPECT_EQ(1u << 3, ChannelsToReleaseOutputsAfterReload(reloadedDriven, reloadedChannels, 5));
-    EXPECT_EQ(0u, ChannelsToReleaseOutputsAfterReload(0, reloadedChannels, 5));
+    EXPECT_EQ(1u << 3, ChannelsToReleaseOutputsAfterReload(reloadedDriven, reloadedChannels, 6));
+    EXPECT_EQ(0u, ChannelsToReleaseOutputsAfterReload(0, reloadedChannels, 6));
+}
+
+TEST(ServoUtils, ChannelsToReleaseOutputsAfterReloadTakesEachChannelsOwnBit)
+{
+    servo_channel channels[3] = {channel(false, true, false), channel(false, true, false), channel(false, true, false)};
+    EXPECT_EQ(1u << 1, ChannelsToReleaseOutputsAfterReload(1u << 1, channels, 3));
 }
 
 TEST(ServoUtils, ChannelsToReleaseOutputsAfterReloadLooksOnlyAtTheFirstCountChannels)
@@ -419,4 +426,174 @@ TEST(ServoUtils, ChannelsToDriveOffAfterReloadLooksOnlyAtTheFirstCountChannels)
                                  channel(false, false, false), channel(false, false, false)};
     EXPECT_EQ(0b11u, ChannelsToDriveOffAfterReload(0b1111u, channels, 2));
     EXPECT_EQ(0u, ChannelsToDriveOffAfterReload(0b1111u, channels, 0));
+}
+
+// T-015: homing's per-channel decision. An output homes with no pre-position
+// frame (-1): a target-0 frame is low, the active level of a Default High output
+// (T-015 amendment, Jeff, 2026-12-11).
+namespace
+{
+    servo_channel homingChannel(bool enabled, bool isServo, bool on, bool inverted)
+    {
+        servo_channel ch = channel(enabled, isServo, on);
+        ch.inverted = inverted;
+        ch.home = 1700;
+        ch.speed = 20;
+        ch.acceleration = 5;
+        ch.lastPos = 900;
+        ch.requestedPos = 1100;
+        ch.currentPos = 250;
+        return ch;
+    }
+
+    void expectUntouched(const servo_channel &ch, bool on)
+    {
+        EXPECT_EQ(on, ch.on);
+        EXPECT_EQ(20, ch.speed);
+        EXPECT_EQ(5, ch.acceleration);
+        EXPECT_EQ(900, ch.lastPos);
+        EXPECT_EQ(1100, ch.requestedPos);
+        EXPECT_EQ(250, ch.currentPos);
+    }
+} // namespace
+
+TEST(ServoUtils, PlanHomeMoveHomesAnEnabledServoWithATargetZeroFrameFirst)
+{
+    servo_channel ch = homingChannel(true, true, false, false);
+    HomeMove m = PlanHomeMove(ch, false);
+    EXPECT_EQ(HomeKind::Servo, m.kind);
+    EXPECT_EQ(1700, m.targetUs);
+    EXPECT_EQ(0, m.prePositionUs);
+    EXPECT_EQ(20, m.oldSpeed);
+    EXPECT_EQ(5, m.oldAccel);
+    EXPECT_TRUE(ch.on);
+    EXPECT_EQ(1700, ch.requestedPos);
+    EXPECT_EQ(1700, ch.lastPos);
+    EXPECT_EQ(0, ch.currentPos);
+    EXPECT_EQ(0, ch.speed);
+    EXPECT_EQ(0, ch.acceleration);
+}
+
+TEST(ServoUtils, PlanHomeMoveHomesAnEnabledOutputAtItsOffLevelWithNoPrePosition)
+{
+    servo_channel normal = homingChannel(true, false, true, false);
+    HomeMove m = PlanHomeMove(normal, false);
+    EXPECT_EQ(HomeKind::Output, m.kind);
+    EXPECT_EQ(500, m.targetUs);
+    EXPECT_EQ(-1, m.prePositionUs);
+    EXPECT_EQ(20, m.oldSpeed);
+    EXPECT_EQ(5, m.oldAccel);
+    expectUntouched(normal, true);
+
+    servo_channel defaultHigh = homingChannel(true, false, false, true);
+    m = PlanHomeMove(defaultHigh, false);
+    EXPECT_EQ(HomeKind::Output, m.kind);
+    EXPECT_EQ(2500, m.targetUs);
+    EXPECT_EQ(-1, m.prePositionUs);
+}
+
+TEST(ServoUtils, PlanHomeMoveDrivesOffADisabledOutputWithNoPrePositionAndClearsOn)
+{
+    servo_channel normal = homingChannel(false, false, true, false);
+    HomeMove m = PlanHomeMove(normal, true);
+    EXPECT_EQ(HomeKind::DriveOff, m.kind);
+    EXPECT_EQ(500, m.targetUs);
+    EXPECT_EQ(-1, m.prePositionUs);
+    EXPECT_EQ(20, m.oldSpeed);
+    EXPECT_EQ(5, m.oldAccel);
+    expectUntouched(normal, false);
+
+    servo_channel defaultHigh = homingChannel(false, false, true, true);
+    m = PlanHomeMove(defaultHigh, true);
+    EXPECT_EQ(HomeKind::DriveOff, m.kind);
+    EXPECT_EQ(2500, m.targetUs);
+    EXPECT_EQ(-1, m.prePositionUs);
+    EXPECT_FALSE(defaultHigh.on);
+}
+
+TEST(ServoUtils, PlanHomeMoveLeavesADisabledChannelAloneWithoutTheDriveOffBit)
+{
+    servo_channel output = homingChannel(false, false, true, false);
+    EXPECT_EQ(HomeKind::None, PlanHomeMove(output, false).kind);
+    expectUntouched(output, true);
+
+    // A drive-off bit on a disabled servo is never acted on: 500/2500 would be a
+    // full-travel move that nothing releases.
+    servo_channel servo = homingChannel(false, true, true, false);
+    EXPECT_EQ(HomeKind::None, PlanHomeMove(servo, true).kind);
+    expectUntouched(servo, true);
+}
+
+// T-015: LoadConfig's masks, in the order that makes them right: what was
+// driven is read before the load replaces the config (and resets `on`), and
+// what to do about it after.
+TEST(ServoUtils, PlanReloadReadsTheOldConfigThenClassifiesAgainstTheNew)
+{
+    servo_channel channels[5] = {
+        channel(true, true, true),  // 0: energized servo -> T-010's release
+        channel(true, false, true), // 1: driven output -> becomes a disabled output: drive off
+        channel(true, false, true), // 2: driven output -> becomes a disabled servo: release
+        channel(true, false, true), // 3: driven output -> stays an enabled output: neither
+        channel(true, true, false)  // 4: idle servo -> becomes disabled: neither
+    };
+    int loads = 0;
+    ReloadPlan plan = PlanReload(channels, 5,
+                                 [&](servo_channel *chs, int count)
+                                 {
+                                     loads++;
+                                     EXPECT_EQ(5, count);
+                                     chs[0] = channel(false, true, false);
+                                     chs[1] = channel(false, false, false);
+                                     chs[2] = channel(false, true, false);
+                                     chs[3] = channel(true, false, false);
+                                     chs[4] = channel(false, true, false);
+                                 });
+    EXPECT_EQ(1, loads);
+    EXPECT_EQ((1u << 0) | (1u << 2), plan.release);
+    EXPECT_EQ(1u << 1, plan.driveOff);
+}
+
+// The copy resets `on`. A channel to drive off stays marked driven until homing
+// has queued its drive-off, so a homing that never reaches it (a mutex timeout)
+// leaves it for the next reload to try again (T-015 amendment, Jeff: retried).
+TEST(ServoUtils, PlanReloadKeepsTheChannelsToDriveOffMarkedDriven)
+{
+    servo_channel channels[3] = {
+        channel(true, false, true), // 0: driven output -> a disabled output: drive off
+        channel(true, false, true), // 1: driven output -> a disabled servo: release
+        channel(true, false, true)  // 2: driven output -> stays enabled: homing sets it
+    };
+    ReloadPlan plan = PlanReload(channels, 3,
+                                 [](servo_channel *chs, int)
+                                 {
+                                     chs[0] = channel(false, false, false);
+                                     chs[1] = channel(false, true, false);
+                                     chs[2] = channel(true, false, false);
+                                 });
+    EXPECT_EQ(1u << 0, plan.driveOff);
+    EXPECT_TRUE(channels[0].on);
+    EXPECT_FALSE(channels[1].on);
+    EXPECT_FALSE(channels[2].on);
+    EXPECT_EQ(1u << 0, ChannelsDrivenAsDigital(channels, 3));
+}
+
+// T-015 amendment (Jeff, 2026-12-11): one warning per channel per config load.
+TEST(ServoUtils, MarkDisabledWarnedIsTrueOnlyTheFirstTimeForAChannel)
+{
+    uint32_t warned = 0;
+    EXPECT_TRUE(MarkDisabledWarned(warned, 3));
+    EXPECT_FALSE(MarkDisabledWarned(warned, 3));
+    EXPECT_TRUE(MarkDisabledWarned(warned, 4));
+    EXPECT_FALSE(MarkDisabledWarned(warned, 3));
+    warned = 0; // a config load
+    EXPECT_TRUE(MarkDisabledWarned(warned, 3));
+}
+
+TEST(ServoUtils, MarkDisabledWarnedAlwaysWarnsOutsideItsBitsAndRecordsNothing)
+{
+    uint32_t warned = 0;
+    EXPECT_TRUE(MarkDisabledWarned(warned, -1));
+    EXPECT_TRUE(MarkDisabledWarned(warned, 32));
+    EXPECT_TRUE(MarkDisabledWarned(warned, 32));
+    EXPECT_EQ(0u, warned);
 }

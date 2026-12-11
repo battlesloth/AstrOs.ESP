@@ -134,7 +134,7 @@ uint32_t ChannelsToReleaseAfterReload(uint32_t pending, const servo_channel *cha
     return release;
 }
 
-int DigitalOffLevelMs(bool inverted)
+int DigitalOffLevelUs(bool inverted)
 {
     return inverted ? 2500 : 500;
 }
@@ -176,6 +176,51 @@ uint32_t ChannelsToDriveOffAfterReload(uint32_t drivenDigital, const servo_chann
         }
     }
     return driveOff;
+}
+
+HomeMove PlanHomeMove(servo_channel &channel, bool driveOff)
+{
+    HomeMove move{HomeKind::None, 0, -1, channel.speed, channel.acceleration};
+    if (!channel.enabled)
+    {
+        if (driveOff && !channel.isServo)
+        {
+            move.kind = HomeKind::DriveOff;
+            move.targetUs = DigitalOffLevelUs(channel.inverted);
+            channel.on = false;
+        }
+        return move;
+    }
+
+    if (!channel.isServo)
+    {
+        move.kind = HomeKind::Output;
+        move.targetUs = DigitalOffLevelUs(channel.inverted);
+        return move;
+    }
+
+    move.kind = HomeKind::Servo;
+    move.targetUs = channel.home;
+    move.prePositionUs = 0;
+    channel.requestedPos = channel.home;
+    channel.currentPos = 0;
+    channel.on = true;
+    channel.speed = 0;
+    channel.acceleration = 0;
+    channel.lastPos = channel.home;
+    return move;
+}
+
+bool MarkDisabledWarned(uint32_t &warned, int channel)
+{
+    if (channel < 0 || channel > 31)
+    {
+        return true;
+    }
+    uint32_t bit = 1u << channel;
+    bool first = (warned & bit) == 0;
+    warned |= bit;
+    return first;
 }
 
 std::string FormatReleaseTimes(const servo_channel *channels, int count)

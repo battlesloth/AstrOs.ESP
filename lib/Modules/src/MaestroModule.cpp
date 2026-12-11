@@ -107,30 +107,26 @@ void MaestroModule::LoadConfig()
     // stack). Boot / RELOAD_CONFIG path only. Meanwhile: CheckServos skips
     // ticks (zero-wait take); slider moves are dropped silently by the
     // `loading` guard in SetServoPosition; a script command waits up to
-    // STATE_MUTEX_WAIT_MS and then applies or drops with a WARN; Panic waits
-    // the same and then sends its offs from an unlocked read of `enabled`.
-    // The copy below resets `on` for every parsed channel, so record which servos
-    // were energized: one the new config disables, or that homing fails to
-    // re-arm, is otherwise never released. CheckServos sends their offs (T-010).
-    // Record the digital outputs a command or the slider drove as well (T-015):
-    // one the new config keeps as a disabled output keeps its level otherwise, so
-    // homing drives it to its off level once; one it makes a disabled servo joins
-    // the pending releases above instead.
+    // STATE_MUTEX_WAIT_MS and then applies or drops with a WARN (or, on a channel
+    // the new config disables, is ignored, T-015); Panic waits the same and then
+    // sends its offs from an unlocked read of `enabled`.
+    // The copy below resets `on` for every parsed channel, so PlanReload reads
+    // first which servos were energized (one the new config disables, or that
+    // homing fails to re-arm, is otherwise never released: CheckServos sends their
+    // offs, T-010) and which outputs a command or the slider drove (T-015): one the
+    // new config keeps as a disabled output keeps its level otherwise, so homing
+    // drives it to its off level once; one it makes a disabled servo joins the
+    // pending releases instead. A new config also re-arms the disabled-channel
+    // warning. An output driven before the controller last booted isn't known.
     std::string releaseTimes;
     uint32_t driveOff = 0;
     if (xSemaphoreTake(this->stateMutex, pdMS_TO_TICKS(STATE_MUTEX_WAIT_MS)) == pdTRUE)
     {
-        for (size_t i = 0; i < 24; i++)
-        {
-            if (channels[i].isServo && channels[i].on)
-            {
-                pendingReloadRelease |= 1u << i;
-            }
-        }
-        uint32_t drivenDigital = ChannelsDrivenAsDigital(channels, 24);
-        AstrOs_Storage.loadMaestroServos(this->idx, channels, 24);
-        driveOff = ChannelsToDriveOffAfterReload(drivenDigital, channels, 24);
-        pendingReloadRelease |= ChannelsToReleaseOutputsAfterReload(drivenDigital, channels, 24);
+        ReloadPlan plan = PlanReload(channels, 24, [this](servo_channel *loaded, int count)
+                                     { AstrOs_Storage.loadMaestroServos(this->idx, loaded, count); });
+        pendingReloadRelease |= plan.release;
+        driveOff = plan.driveOff;
+        disabledWarned = 0;
         releaseTimes = FormatReleaseTimes(channels, 24);
         xSemaphoreGive(this->stateMutex);
         ESP_LOGI(TAG, "Maestro module %d release times: %s", this->idx, releaseTimes.c_str());
@@ -176,13 +172,21 @@ void MaestroModule::QueueCommand(uint8_t *cmd)
     }
 
     // "Disabled" means a script never moves the channel (T-015). The slider
-    // (SetServoPosition) still does. Logged after both locks are released.
+    // (SetServoPosition) still does. Warned once per channel per config, so a
+    // burst on a disabled channel doesn't hold up this queue task; logged after
+    // both locks are released.
     if (!channels[ch].enabled)
     {
+        bool first = MarkDisabledWarned(this->disabledWarned, ch);
         xSemaphoreGive(this->stateMutex);
         xSemaphoreGive(this->mutex);
-        ESP_LOGW(TAG, "QueueCommand: channel %d on module %d is disabled, command ignored: %.64s", ch, this->idx,
-                 reinterpret_cast<char *>(cmd));
+        if (first)
+        {
+            ESP_LOGW(TAG,
+                     "QueueCommand: channel %d on module %d is disabled, commands for it are ignored until a config "
+                     "enables it (first: %.64s)",
+                     ch, this->idx, reinterpret_cast<char *>(cmd));
+        }
         return;
     }
 
@@ -282,8 +286,10 @@ void MaestroModule::SetServoPosition(int channel, int ms)
         return;
     }
 
+    // No `enabled` check: the test slider moves a disabled channel by design
+    // (T-015, Jeff), where QueueCommand ignores it.
     // Direct (slider) moves arrive as a stream at full speed. Arm release
-    // tracking on every one, exactly as QueueCommand does: each re-arm just
+    // tracking on every one, as QueueCommand does for an enabled channel: each re-arm just
     // resets the clock, so CheckServos turns the servo off one deadline (the
     // channel's release time at full speed, 5 s by default) after the *last* message and never mid-drag. Deliberately
     // no INFO log here -- it would spam the monitor at drag rate.
@@ -445,111 +451,93 @@ void MaestroModule::HomeServos(uint32_t driveOff)
     if (!this->takeSendMutex())
     {
         ESP_LOGE(TAG, "HomeServos: send mutex timeout on module %d, servos not homed", this->idx);
-        logDriveOffLost(driveOff);
+        // PlanReload kept these outputs marked driven, so the next reload tries again.
+        logDriveOffLost(driveOff, true);
         return;
     }
 
-    // Decide and update state for every enabled channel, and every disabled
-    // output to drive off (T-015), under stateMutex, remembering what to send;
-    // enqueue afterwards with the state lock released.
-    struct HomeMove
-    {
-        bool send;
-        bool digital;
-        bool driveOff;
-        int ms;
-        int oldSpeed;
-        int oldAccel;
-    };
+    // Decide and update state for every channel under stateMutex (PlanHomeMove:
+    // the enabled channels, and the disabled outputs to drive off, T-015),
+    // remembering what to send; enqueue afterwards with the state lock released.
     HomeMove moves[24] = {};
 
     if (xSemaphoreTake(this->stateMutex, pdMS_TO_TICKS(STATE_MUTEX_WAIT_MS)) != pdTRUE)
     {
         ESP_LOGW(TAG, "HomeServos: state mutex timeout on module %d, servos not homed", this->idx);
         xSemaphoreGive(this->mutex);
-        logDriveOffLost(driveOff);
+        logDriveOffLost(driveOff, true);
         return;
     }
 
     for (size_t i = 0; i < 24; i++)
     {
-        if (!channels[i].enabled)
-        {
-            // A disabled output the reload found driven goes to its off level
-            // once (T-015). Clearing `on` keeps a later reload from driving it
-            // again even where the copy didn't reset it.
-            if (driveOff & (1u << i))
-            {
-                moves[i].send = true;
-                moves[i].digital = true;
-                moves[i].driveOff = true;
-                moves[i].oldSpeed = channels[i].speed;
-                moves[i].oldAccel = channels[i].acceleration;
-                moves[i].ms = DigitalOffLevelMs(channels[i].inverted);
-                channels[i].on = false;
-            }
-            continue;
-        }
-
-        moves[i].send = true;
-        moves[i].oldSpeed = channels[i].speed;
-        moves[i].oldAccel = channels[i].acceleration;
-
-        if (!channels[i].isServo)
-        {
-            moves[i].digital = true;
-            moves[i].ms = DigitalOffLevelMs(channels[i].inverted);
-        }
-        else
-        {
-            channels[i].requestedPos = channels[i].home;
-            channels[i].currentPos = 0;
-            channels[i].on = true;
-            channels[i].speed = 0;
-            channels[i].acceleration = 0;
-            channels[i].lastPos = channels[i].home;
-            moves[i].ms = channels[i].home;
-        }
+        moves[i] = PlanHomeMove(channels[i], (driveOff & (1u << i)) != 0);
     }
 
     xSemaphoreGive(this->stateMutex);
 
     int failed = 0;
-    uint32_t drivenOff = 0;
+    uint32_t driveOffSent = 0;
     uint32_t driveOffFailed = 0;
     for (size_t i = 0; i < 24; i++)
     {
-        if (moves[i].send)
+        const HomeMove &move = moves[i];
+        if (move.kind == HomeKind::None)
         {
-            // lastPos 0 (not -1): homing sends an explicit target-0 frame first,
-            // as it always has. A drive-off sends none (-1), as QueueCommand
-            // doesn't for an output: on a default-high output a target-0 frame
-            // is a low pulse, its active level (T-015 amendment, Jeff).
-            int prePosition = moves[i].driveOff ? -1 : 0;
-            SendStage stage = this->setServoPosition(i, moves[i].ms, prePosition, 0, 0);
-            if (stage != SendStage::Target)
+            continue;
+        }
+
+        // A servo gets a target-0 frame first, as homing always has. An output
+        // gets none (-1), as a command's doesn't: on a Default High output a
+        // target-0 frame is a low pulse, its active level (T-015 amendment, Jeff).
+        SendStage stage = this->setServoPosition(i, move.targetUs, move.prePositionUs, 0, 0);
+        if (stage != SendStage::Target)
+        {
+            if (move.kind == HomeKind::DriveOff)
             {
-                if (moves[i].driveOff)
-                {
-                    driveOffFailed |= 1u << i;
-                }
-                else
-                {
-                    failed++;
-                }
-                this->reconcileLimits(i, stage, moves[i].oldSpeed, moves[i].oldAccel);
+                driveOffFailed |= 1u << i;
             }
-            else if (moves[i].digital)
+            else
             {
-                // A servo's lastPos was set to home above. A digital channel's
-                // records its output level now, so a random span reads the level
-                // the channel is really at (an inverted channel homes at 2500).
-                this->recordLastPos(i, moves[i].ms);
-                if (moves[i].driveOff)
+                failed++;
+            }
+            this->reconcileLimits(i, stage, move.oldSpeed, move.oldAccel);
+            continue;
+        }
+
+        if (move.kind != HomeKind::Servo)
+        {
+            // PlanHomeMove set a servo's lastPos to home. An output records its
+            // level now, so a random span reads the level the channel is really
+            // at (a Default High output homes at 2500); a driven-off disabled
+            // output records it too.
+            this->recordLastPos(i, move.targetUs);
+        }
+        if (move.kind == HomeKind::DriveOff)
+        {
+            driveOffSent |= 1u << i;
+        }
+    }
+
+    // PlanHomeMove cleared each drive-off's `on`. Restore it for one that didn't
+    // go out, so the next config sync finds the output driven and tries again.
+    bool retried = true;
+    if (driveOffFailed != 0)
+    {
+        if (xSemaphoreTake(this->stateMutex, pdMS_TO_TICKS(STATE_MUTEX_WAIT_MS)) == pdTRUE)
+        {
+            for (size_t i = 0; i < 24; i++)
+            {
+                if (driveOffFailed & (1u << i))
                 {
-                    drivenOff |= 1u << i;
+                    channels[i].on = true;
                 }
             }
+            xSemaphoreGive(this->stateMutex);
+        }
+        else
+        {
+            retried = false;
         }
     }
 
@@ -561,21 +549,34 @@ void MaestroModule::HomeServos(uint32_t driveOff)
 
     xSemaphoreGive(this->mutex);
 
-    if (drivenOff != 0)
+    if (driveOffSent != 0)
     {
         ESP_LOGI(TAG, "HomeServos: module %d drove disabled outputs 0x%06X to their off level", this->idx,
-                 (unsigned)drivenOff);
+                 (unsigned)driveOffSent);
     }
-    logDriveOffLost(driveOffFailed);
+    logDriveOffLost(driveOffFailed, retried);
 }
 
-// A drive-off is sent once and never retried (T-015), so name the outputs it
-// couldn't reach: they keep the level a command or the slider left.
-void MaestroModule::logDriveOffLost(uint32_t lost)
+// Names the disabled outputs a reload's drive-off didn't reach (T-015): they keep
+// the level a command or the slider left until the drive-off goes out.
+void MaestroModule::logDriveOffLost(uint32_t lost, bool retried)
 {
-    if (lost != 0)
+    if (lost == 0)
     {
-        ESP_LOGE(TAG, "HomeServos: module %d could not drive disabled outputs 0x%06X to their off level (not retried)",
+        return;
+    }
+    if (retried)
+    {
+        ESP_LOGE(TAG,
+                 "HomeServos: module %d could not drive disabled outputs 0x%06X to their off level (retried at the "
+                 "next config sync)",
+                 this->idx, (unsigned)lost);
+    }
+    else
+    {
+        ESP_LOGE(TAG,
+                 "HomeServos: module %d could not drive disabled outputs 0x%06X to their off level (not retried: "
+                 "state busy)",
                  this->idx, (unsigned)lost);
     }
 }
@@ -590,8 +591,9 @@ void MaestroModule::logDriveOffLost(uint32_t lost)
 /// worst case for the channel's speed/accel plus 10 %, or the channel's own
 /// release time (releaseMs, 5 s by default), whichever is greater (T-005, T-010).
 ///
-/// It also releases servos a config reload left energized without tracking
-/// (pendingReloadRelease, T-010), via the pure StepReloadRelease.
+/// It also releases the channels a config reload left driven without tracking
+/// (pendingReloadRelease: energized servos, T-010, and driven outputs the reload
+/// made disabled servos, T-015), via the pure StepReloadRelease.
 ///
 /// Runs on the esp_timer task, so nothing here may block: stateMutex and
 /// the send mutex are try-taken with zero wait and the off frame is
@@ -617,7 +619,7 @@ void MaestroModule::CheckServos(int msSinceLastCheck)
     uint32_t queueFull = 0;
     uint32_t noMemory = 0;
 
-    // Servos a config reload left energized without tracking (T-010). Decided
+    // Channels a config reload left driven without tracking (T-010, T-015). Decided
     // and enqueued under stateMutex like the releases below, so a new command
     // can't re-arm a channel between the decision and its off; the pure step
     // keeps a bit until its off is queued and waits while loading.
