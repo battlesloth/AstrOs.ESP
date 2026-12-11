@@ -134,13 +134,48 @@ int ServoReleaseDeadlineMs(int speed, int acceleration, int floorMs);
 /// each CheckServos tick with a pending bit, outside loading). A servo that is tracked `on` again — re-armed by
 /// homing or by a new command — needs none: its normal release takes over. Neither does an enabled digital channel:
 /// homing set its level, and an off frame would undo it. One the new config disabled, or that homing failed to re-arm,
-/// is otherwise never released. That includes a disabled digital channel a command has just driven: CheckServos never
-/// releases a digital channel, so its `on` promises nothing.
+/// is otherwise never released. That includes a disabled digital channel the slider has just driven (since T-015 a
+/// script command can't): CheckServos never releases a digital channel, so its `on` promises nothing.
 /// @param pending bit i set if channel i was energized when a reload reset its tracking
 /// @param channels the live channels
 /// @param count number of channels (at most 32)
 /// @return bit i set for each channel to send an off to
 uint32_t ChannelsToReleaseAfterReload(uint32_t pending, const servo_channel *channels, int count);
+
+/// @brief The level a digital (on/off) Maestro channel is off at, in µs: 500, or
+/// 2500 when the channel is inverted. HomeServos homes an enabled digital channel
+/// here, and a reload drives a disabled one here once (T-015).
+int DigitalOffLevelMs(bool inverted);
+
+/// @brief The channels a command or the slider drove as digital outputs since the last
+/// reload: `on` with `isServo` false. LoadConfig reads it from the old config, before
+/// the copy resets `on` (T-015). A servo that is `on` is T-010's pending release instead.
+/// @param channels the channels under the config about to be replaced
+/// @param count number of channels (at most 32)
+/// @return bit i set for each driven output
+uint32_t ChannelsDrivenAsDigital(const servo_channel *channels, int count);
+
+/// @brief Of the channels a reload found driven as digital outputs (`drivenDigital`,
+/// from ChannelsDrivenAsDigital on the old config), which the new config (`channels`)
+/// keeps as outputs and disables. Each gets one frame to its off level, with no
+/// pre-position frame, during the reload's homing, because nothing else would undo
+/// its level: homing skips a disabled channel and CheckServos never releases a
+/// digital one (T-015). An enabled channel needs none: homing sets it.
+/// @param drivenDigital bit i set if channel i was driven as a digital output before the reload
+/// @param channels the channels under the new config
+/// @param count number of channels (at most 32)
+/// @return bit i set for each channel to drive to its off level
+uint32_t ChannelsToDriveOffAfterReload(uint32_t drivenDigital, const servo_channel *channels, int count);
+
+/// @brief Of the channels a reload found driven as digital outputs, which the new
+/// config makes disabled servos (one save changed the type and disabled it). LoadConfig
+/// adds them to T-010's pending reload release, so each gets one off (target 0) instead
+/// of a 500/2500 level that nothing would release (T-015 amendment, Jeff, 2026-12-11).
+/// @param drivenDigital bit i set if channel i was driven as a digital output before the reload
+/// @param channels the channels under the new config
+/// @param count number of channels (at most 32)
+/// @return bit i set for each channel to release
+uint32_t ChannelsToReleaseOutputsAfterReload(uint32_t drivenDigital, const servo_channel *channels, int count);
 
 /// How an attempt to queue one channel's off went (mirrors MaestroModule's
 /// enqueue results, plus a send-mutex try-take that failed).

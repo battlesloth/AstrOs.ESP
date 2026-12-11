@@ -117,6 +117,8 @@ private:
     // move: a frame that did not go out leaves the previous value in force.
     // Caller holds `mutex`; takes stateMutex briefly.
     void reconcileLimits(int channel, SendStage stage, int oldSpeed, int oldAccel);
+    // Logs the disabled outputs a reload's drive-off didn't reach (T-015); no-op for 0.
+    void logDriveOffLost(uint32_t lost);
     EnqueueResult setServoOff(uint8_t channel, TickType_t wait);
     int getServoPosition(uint8_t channel);
     // Takes `mutex` itself via sendQueueMsg -- never call with `mutex` held.
@@ -148,7 +150,9 @@ public:
 
     void UpdateConfig(QueueHandle_t queue, int baud);
     void LoadConfig();
-    void HomeServos();
+    // Homes every enabled channel, and drives each channel set in `driveOff` (disabled
+    // outputs the reload found driven, T-015) to its digital off level. LoadConfig only.
+    void HomeServos(uint32_t driveOff);
     void QueueCommand(uint8_t *cmd);
     void SetServoPosition(int channel, int ms);
     // A channel's config and last commanded target, copied under stateMutex

@@ -22,44 +22,61 @@
 
 ## Contract (pinned — do not change)
 
+**Amended 2026-12-11 (Jeff, from the per-commit review):**
+- § D no longer says release skips a disabled channel: a servo the slider moved still releases on its deadline.
+- The drive-off sends no pre-position frame: on a default-high output, homing's target-0 frame is a low pulse, its active level.
+- A driven output that the same reload makes a disabled servo gets T-010's off instead of a drive to 500/2500. Nothing would ever release that level.
+- Added with these: `on` is cleared for a driven-off channel, the INFO and ERROR lines are pinned, and the pre-copy mask is a pure helper.
+
 - **A disabled channel ignores `QueueCommand`.** For a channel whose `enabled` is false in the loaded config, `MaestroModule::QueueCommand`:
   - sends no frame;
   - changes no channel state (`requestedPos`, `speed`, `acceleration`, `on`, `currentPos`, `lastPos`);
   - logs one warning per command, `ESP_LOGW`, not `ASTROS_LOG_CMD`, so release builds show it: `QueueCommand: channel <ch> on module <idx> is disabled, command ignored: <cmd>`, with the command as `%.64s`, like the file's other failure lines.
   - It reads `enabled` under `stateMutex`, where it reads the rest of the channel's state. An invalid channel number is still refused first, as today.
 - **`SetServoPosition` is unchanged.** The slider moves a disabled channel (Jeff, 2026-12-11).
-- **A reload drives a disabled output off once.** A channel that was `on` with `isServo` false in the old config, and that the new config disables, gets one frame to its off level during `LoadConfig`'s homing:
+- **A reload drives a disabled output off once.** A channel that was `on` with `isServo` false in the old config, and that the new config keeps as a disabled output (`enabled` and `isServo` both false), is driven to its off level during `LoadConfig`'s homing:
   - The off level is `DigitalOffLevelMs(inverted)`: 500, or 2500 when the new config marks it `inverted`. That is the level `HomeServos` homes an enabled digital channel at.
-  - The frame goes out the way `HomeServos` sends a digital channel's: one attempt, in the same send-mutex hold. Its `lastPos` records the level, and a frame that can't be queued counts in homing's existing failure log.
+  - It is sent with **no pre-position frame** (`lastPos` -1), as `QueueCommand` sends an output: the speed, acceleration and target frames, one attempt, in `HomeServos`' send-mutex hold.
+  - Its `lastPos` records the level, and its `on` is cleared, so a later reload doesn't drive it again.
+  - `HomeServos` logs the driven-off channels at INFO, after the send mutex is released: `HomeServos: module <idx> drove disabled outputs 0x<mask> to their off level` (`0x%06X`).
+  - A drive-off that can't be queued, or that a send-mutex or state-mutex timeout in `HomeServos` skips, is logged at ERROR and not retried: `HomeServos: module <idx> could not drive disabled outputs 0x<mask> to their off level (not retried)`. It doesn't count in homing's `not homed (still tracked on)` line.
   - If `LoadConfig`'s state-mutex take times out (no new config), nothing is sent.
-  - A channel that was driven as a servo is T-010's reload release, unchanged.
+- **A driven output the reload makes a disabled servo** (one save changed it to Servo and disabled it) gets no drive to 500/2500. `LoadConfig` adds it to T-010's `pendingReloadRelease`, so `CheckServos` sends it one off (target 0), as for a servo the reload disabled.
+- A channel that was driven as a servo is T-010's reload release, unchanged.
 - **Unchanged:** `HomeServos` for enabled channels, `Panic`, `CheckServos`, T-010's reload release, random spans, and every wire format (§ C commands, § D config).
 - **Names**, in `lib_native/AstrOsUtility/src/AstrOsServoUtils.hpp`:
   - `int DigitalOffLevelMs(bool inverted)`: 2500 when `inverted`, else 500. `HomeServos` uses it for its digital level too.
-  - `uint32_t ChannelsToDriveOffAfterReload(uint32_t drivenDigital, const servo_channel *channels, int count)`: given bit i set for each channel that was `on` and digital before the reload, returns bit i set for each of those the new config (`channels`) disables. At most 32 channels, like `ChannelsToReleaseAfterReload`.
+  - `uint32_t ChannelsDrivenAsDigital(const servo_channel *channels, int count)`: bit i set for each channel that is `on` with `isServo` false. `LoadConfig` calls it on the old config, before the copy.
+  - `uint32_t ChannelsToDriveOffAfterReload(uint32_t drivenDigital, const servo_channel *channels, int count)`: of the `drivenDigital` bits, those the new config (`channels`) keeps as disabled outputs.
+  - `uint32_t ChannelsToReleaseOutputsAfterReload(uint32_t drivenDigital, const servo_channel *channels, int count)`: of the `drivenDigital` bits, those the new config makes disabled servos.
+  - Each takes at most 32 channels, like `ChannelsToReleaseAfterReload`.
 - **§ D, the same text in both repos.** Below the Maestro channel entry's field table, add this bullet after **Release rule**:
-  - "**Disabled (`enabled` 0), firmware ≥ 1.3.0:** script commands and `RUN_COMMAND` for the channel are ignored and logged; homing, panic, release and random spans skip it; `SERVO_TEST` still moves it. A reload that disables a channel last driven as a digital output drives it once to its off level (500 µs, or 2500 µs when inverted)."
+  - "**Disabled (`enabled` 0), firmware ≥ 1.3.0:** script commands and `RUN_COMMAND` for the channel are ignored and logged; homing, panic and random spans skip it; `SERVO_TEST` still moves it, and a servo it moved still releases on its deadline. A reload that disables a channel last driven as a digital output drives it once to its off level (500 µs, or 2500 µs when inverted), with no pre-position frame; if the same reload makes it a servo, it gets one off (target 0) instead."
   - AstrOs.Server's copy (`.docs/protocol.md`) gets the same bullet in a doc-only commit to its `develop` when this PR opens. The PR body links it.
 
 ## Task
 
-1. **Pure helpers, tests first.** Add `DigitalOffLevelMs` and `ChannelsToDriveOffAfterReload` to `AstrOsServoUtils.hpp`/`.cpp`, with native tests. Cover:
+1. **Pure helpers, tests first.** Add `DigitalOffLevelMs`, `ChannelsDrivenAsDigital`, `ChannelsToDriveOffAfterReload` and `ChannelsToReleaseOutputsAfterReload` to `AstrOsServoUtils.hpp`/`.cpp`, with native tests. Cover:
    - both off levels;
    - a disabled channel in the mask (driven);
    - an enabled channel in the mask (homing handles it);
    - a disabled channel not in the mask (never driven: not touched);
-   - the 32-channel bound.
+   - a driven output the new config makes a disabled servo (released, not driven off);
+   - which channels count as driven (`on` and an output, not a servo);
+   - the `count` bound (the loop also stops at 32, like `ChannelsToReleaseAfterReload`).
 2. **`QueueCommand`.** After taking both mutexes and before any state change, return for a disabled channel: release the locks, then log the warning. The log goes outside the locks, as the file's other per-tick logs do.
 3. **`LoadConfig` and `HomeServos`.**
-   - Before the copy, alongside `pendingReloadRelease`, record a local `drivenDigital` mask (`on && !isServo`). After the copy, compute `ChannelsToDriveOffAfterReload` under the same `stateMutex` hold.
-   - Have `HomeServos` take that mask (`HomeServos(uint32_t driveOff = 0)`), and send each set channel its off level the way it sends an enabled digital channel's.
-   - Its other caller passes nothing. `HomeServos` uses `DigitalOffLevelMs` for both.
+   - Before the copy, alongside `pendingReloadRelease`, record `drivenDigital = ChannelsDrivenAsDigital(…)`. After the copy, in the same `stateMutex` hold, compute `ChannelsToDriveOffAfterReload`, and OR `ChannelsToReleaseOutputsAfterReload` into `pendingReloadRelease`.
+   - Have `HomeServos` take that mask (`HomeServos(uint32_t driveOff)`; `LoadConfig` is its only caller), and send each set channel its off level with no pre-position frame, clearing its `on`. `HomeServos` uses `DigitalOffLevelMs` for both, and logs the pinned INFO and ERROR lines.
 4. **§ D** in this repo's `.docs/protocol.md`, as pinned.
 5. **QA.** In `maestro-servo-release.md`, add a "Disabled channels (T-015)" section with cases 24–27:
    - 24: a disabled servo ignores a script, and re-enabling restores it;
    - 25: a disabled digital output ignores a script;
    - 26: the slider still moves a disabled channel;
-   - 27: a reload drives a driven output off once, normal and inverted.
+   - 27: a reload drives a driven output off once, normal and Default High (the UI's name for `inverted` on an output), with no low pulse;
+   - 28: an output changed to Servo and disabled in one save gets one off.
+
+   Rewrite the plan's two T-010 edge cases about a script commanding a channel the sync disabled.
 
    Update the plan's header line, and add the cases to `release-regression.md`'s run table: row D, RC build.
 6. **PLAN.md:** the T-015 line, Status, and the v1.3.0 release-notes list. The notes add: a disabled Maestro channel no longer moves for script commands, and the server doesn't refuse such uploads until AstrOs.Server 1.4.0; the slider still moves it; a reload that disables a driven output turns it off.
@@ -68,11 +85,11 @@
 
 - [ ] `QueueCommand` ignores a disabled channel as pinned: no frame, no state change, the pinned warning.
 - [ ] `SetServoPosition` is untouched.
-- [ ] A reload sends one off-level frame to each channel `ChannelsToDriveOffAfterReload` returns, through `HomeServos`, and nothing to a disabled channel that wasn't driven as digital.
-- [ ] `DigitalOffLevelMs` and `ChannelsToDriveOffAfterReload` have native tests that fail when the helper is mutated: the levels swapped, `enabled` ignored, the mask ignored.
+- [ ] A reload drives each channel `ChannelsToDriveOffAfterReload` returns to its off level through `HomeServos`, with no pre-position frame, and clears its `on`. It sends nothing to a disabled channel that wasn't driven as digital. A driven output that became a disabled servo gets T-010's off instead.
+- [ ] The four helpers have native tests that fail when a helper is mutated: the levels swapped; `enabled`, `isServo`, `on` or the mask ignored.
 - [ ] § D carries the pinned bullet, the same as AstrOs.Server's copy (the diff of the two files prints nothing).
-- [ ] QA cases 24–27 are written, and `release-regression.md` lists them.
-- [ ] On the bench (human-gated, Jeff): cases 24–27 pass.
+- [ ] QA cases 24–28 are written, the two stale edge cases are rewritten, and `release-regression.md` lists the cases.
+- [ ] On the bench (human-gated, Jeff): cases 24–28 pass.
 
 ## Out of scope
 
@@ -94,8 +111,18 @@
 - `pio test -e test`: the full native suite green, including the new tests. Mutate each helper (the levels swapped; `enabled` ignored; the mask ignored), confirm a test fails each time, and revert.
 - `pio run -e metro_s3` and `pio run -e lolin_d32_pro` both build.
 - `diff <(sed -n '/^## D\./,/^## How to amend/p' .docs/protocol.md) <(sed -n '/^## D\./,/^## How to amend/p' ../AstrOs.Server/.docs/protocol.md)` prints nothing.
-- Bench (Jeff, the master and a padawan on this branch, AstrOs.Server `develop`): `maestro-servo-release.md` cases 24–27.
+- Bench (Jeff, the master and a padawan on this branch, AstrOs.Server `develop`): `maestro-servo-release.md` cases 24–28.
 
 ## Implementation checklist
 
-<!-- Added when work starts. -->
+- [x] Helper tests written and seen failing against stubs (three `[FAILED]`), then the helpers made them pass (full suite 652/652)
+- [x] Mutations caught: the levels swapped, `enabled` ignored, the mask ignored (each turns one test red; file restored)
+- [x] `QueueCommand` ignores a disabled channel; `LoadConfig` records driven outputs; `HomeServos(driveOff)` drives them off and logs it
+- [x] Both boards build (`metro_s3` 19.7 % flash, `lolin_d32_pro` 62.3 %)
+- [x] § D bullet, QA cases, the regression row, PLAN (T-015 line, Status, release notes, the hygiene item)
+- [x] Per-commit review: no Critical. Three findings went to Jeff and amended the Contract (§ D's release wording, no pre-position frame, an output that became a disabled servo). The rest are fixed: the stale QA edge cases and sibling comments, case 27's Default High step, QA naming, the drive-off diagnostics, `on` cleared, and the pre-copy mask as a tested helper
+- [x] Amendment helpers tested first: four failing, then 655/655. Six mutations caught (`on`, `isServo` and `enabled` ignored, the mask ignored, the drive-off's new `isServo` check dropped). Both boards build
+- [ ] Commit
+- [ ] AstrOs.Server's § D copy (doc-only, its `develop`), then the § D diff
+- [ ] Pre-push review (five agents)
+- [ ] Bench: cases 24–28 (Jeff)

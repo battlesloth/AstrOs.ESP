@@ -93,7 +93,7 @@ Cases from the table above. Use the RC build unless a case reads a per-command l
 
 **Unchanged since v1.2.2** (as of 801adfb; re-check at the RC): `AstrOsEspNow*`, `Ota*`, `AstrOsMessaging`, `AstrOsSerialProtocol`, `AnimationController`, `AstrOsAnimationEngine`, `I2cMaster`, `Pca9685`, `AstrOsDisplay`, `sdkconfig`, `platformio.ini`, partitions. So the full OTA and ESP-NOW plans are not re-run: blocks A and B cover them.
 
-**Server:** AstrOs.Server with T-014, which cases 17–19, 21 and 23 and steps A.2 and F.2 need, T-027, which random spans case 12 needs, and T-032, which every Maestro random-spans case needs on this firmware and case 13 tests. Re-upload every script after flashing: this firmware (ESP T-014) refuses the old 13-field type 6.
+**Server:** AstrOs.Server with T-014, which cases 17–19, 21 and 23 and steps A.2 and F.2 need, T-027, which random spans case 12 needs, and T-032, which every Maestro random-spans case needs on this firmware and case 13 tests. Re-upload every script after flashing: this firmware (ESP T-014) refuses the old 13-field type 6. Maestro cases 24 and 25 need a server that still uploads point events on a disabled Maestro channel: AstrOs.Server before 1.4.0, whose repair wizard project refuses them.
 
 | Block | Cases | Build | Result |
 |---|---|---|---|
@@ -101,7 +101,7 @@ Cases from the table above. Use the RC build unless a case reads a per-command l
 | B | Smoke | RC | |
 | C | Maestro 7, 7a, 7b, 7d; random spans 6, 9 | RC | |
 | C | Maestro 7c; random spans 6, 9 | verbose | |
-| D | Maestro 1, 2, 2b, 6, 9, 11, 22, 23 | RC | |
+| D | Maestro 1, 2, 2b, 6, 9, 11, 22–28 | RC | |
 | D | Maestro 3–5, 10, 12–19, 21 | verbose | |
 | D | Random spans 1–5, 7, 8, 10–13; `code-review-phase-c.md` § 2 | verbose | |
 | E | Overnight soak | RC | |

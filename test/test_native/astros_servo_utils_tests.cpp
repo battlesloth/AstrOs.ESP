@@ -267,13 +267,14 @@ TEST(ServoUtils, ChannelsToReleaseAfterReloadPicksEnergizedChannelsHomingDidNotR
 }
 
 // T-010 (PR #66 review): `on` means a release is coming only for a servo.
-// CheckServos never releases a digital channel, so a command that reaches a
-// channel the reload made disabled digital must not discard its pending off.
+// CheckServos never releases a digital channel, so a slider move (since T-015
+// the only command a disabled channel takes) that reaches a channel the reload
+// made disabled digital must not discard its pending off.
 TEST(ServoUtils, ChannelsToReleaseAfterReloadIgnoresOnForADisabledDigitalChannel)
 {
     servo_channel channels[3] = {
-        channel(false, false, true), // 0: disabled digital, then commanded -> release (nothing else would)
-        channel(false, true, true),  // 1: disabled servo, then commanded -> keep (its normal release takes over)
+        channel(false, false, true), // 0: disabled digital, then slider-moved -> release (nothing else would)
+        channel(false, true, true),  // 1: disabled servo, then slider-moved -> keep (its normal release takes over)
         channel(true, false, true)   // 2: enabled digital, then commanded -> keep (homing set its level)
     };
     EXPECT_EQ(1u << 0, ChannelsToReleaseAfterReload(0b111u, channels, 3));
@@ -350,4 +351,72 @@ TEST(ServoUtils, StepReloadReleaseWaitsWhileLoading)
     EXPECT_FALSE(called);
     EXPECT_EQ(0b1u, outcome.pending);
     EXPECT_EQ(0u, outcome.released);
+}
+
+// T-015: a reload that disables a digital output drives it to its off level
+// once, the level HomeServos homes an enabled digital channel at.
+TEST(ServoUtils, DigitalOffLevelMsIs500Or2500WhenInverted)
+{
+    EXPECT_EQ(500, DigitalOffLevelMs(false));
+    EXPECT_EQ(2500, DigitalOffLevelMs(true));
+}
+
+// T-015: the outputs a command or the slider drove (`on`, digital) under the
+// config a reload is about to replace.
+TEST(ServoUtils, ChannelsDrivenAsDigitalPicksOutputsThatAreOn)
+{
+    servo_channel channels[5] = {
+        channel(true, false, true),  // 0: enabled output, driven -> yes
+        channel(false, false, true), // 1: disabled output the slider drove -> yes
+        channel(true, true, true),   // 2: servo, on -> no (T-010's pending release)
+        channel(true, false, false), // 3: output, not driven since the last reload -> no
+        channel(false, false, true)  // 4: beyond count -> no
+    };
+    EXPECT_EQ((1u << 0) | (1u << 1), ChannelsDrivenAsDigital(channels, 4));
+    EXPECT_EQ(0u, ChannelsDrivenAsDigital(channels, 0));
+}
+
+// T-015: `drivenDigital` is the channels that were on and digital before the
+// reload (old config); `channels` is the new config. Only a driven output the
+// new config keeps as a disabled output is driven to its off level.
+namespace
+{
+    servo_channel reloadedChannels[5] = {
+        channel(false, false, false), // 0: driven, now a disabled output -> drive off
+        channel(true, false, false),  // 1: driven, still enabled -> neither (homing sets its level)
+        channel(false, false, false), // 2: not driven, disabled -> neither (nothing to undo)
+        channel(false, true, false),  // 3: driven as an output, now a disabled servo -> T-010's off
+        channel(true, true, false)    // 4: driven as an output, now an enabled servo -> neither (homing homes it)
+    };
+    const uint32_t reloadedDriven = (1u << 0) | (1u << 1) | (1u << 3) | (1u << 4);
+} // namespace
+
+TEST(ServoUtils, ChannelsToDriveOffAfterReloadPicksDrivenOutputsTheNewConfigDisables)
+{
+    EXPECT_EQ(1u << 0, ChannelsToDriveOffAfterReload(reloadedDriven, reloadedChannels, 5));
+    EXPECT_EQ(0u, ChannelsToDriveOffAfterReload(0, reloadedChannels, 5));
+}
+
+// T-015 amendment (Jeff, 2026-12-11): a driven output the same save turned into
+// a disabled servo gets T-010's off (target 0) instead of a 500/2500 level that
+// nothing would ever release.
+TEST(ServoUtils, ChannelsToReleaseOutputsAfterReloadPicksDrivenOutputsNowDisabledServos)
+{
+    EXPECT_EQ(1u << 3, ChannelsToReleaseOutputsAfterReload(reloadedDriven, reloadedChannels, 5));
+    EXPECT_EQ(0u, ChannelsToReleaseOutputsAfterReload(0, reloadedChannels, 5));
+}
+
+TEST(ServoUtils, ChannelsToReleaseOutputsAfterReloadLooksOnlyAtTheFirstCountChannels)
+{
+    servo_channel channels[4] = {channel(false, true, false), channel(false, true, false), channel(false, true, false),
+                                 channel(false, true, false)};
+    EXPECT_EQ(0b11u, ChannelsToReleaseOutputsAfterReload(0b1111u, channels, 2));
+}
+
+TEST(ServoUtils, ChannelsToDriveOffAfterReloadLooksOnlyAtTheFirstCountChannels)
+{
+    servo_channel channels[4] = {channel(false, false, false), channel(false, false, false),
+                                 channel(false, false, false), channel(false, false, false)};
+    EXPECT_EQ(0b11u, ChannelsToDriveOffAfterReload(0b1111u, channels, 2));
+    EXPECT_EQ(0u, ChannelsToDriveOffAfterReload(0b1111u, channels, 0));
 }
