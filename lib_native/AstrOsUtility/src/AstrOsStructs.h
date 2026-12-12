@@ -78,6 +78,9 @@ extern "C"
     typedef struct servo_channel
     {
         int id;
+        // Since T-015: scripts never move a disabled channel (QueueCommand ignores it);
+        // the SERVO_TEST slider still does. Panic and random spans skip it, and homing
+        // does too, except to drive an output found driven to its off level once.
         bool enabled;
         bool isServo;
         int minPos;
@@ -89,6 +92,10 @@ extern "C"
         int speed;
         int acceleration;
         bool inverted;
+        // A servo: energized, with a release pending (CheckServos). An output: a
+        // command or the slider drove it since the last reload, or a drive-off hasn't
+        // gone out yet (T-015's drive-off reads it). Never released; the config copy
+        // resets it, and a queued drive-off clears it.
         bool on;
         // Minimum ms the channel stays powered after a move (T-010). C++ code
         // (every user of this struct) gets the default for any `{}`- or

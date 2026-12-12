@@ -64,12 +64,18 @@ private:
     // LoadConfig writes it outside stateMutex (a store there can't fail, unlike a
     // timed take) while CheckServos and SetServoPosition read it on other tasks.
     std::atomic<bool> loading{false};
-    // Servos energized when a config reload reset their tracking (T-010). Each
+    // Channels a config reload left driven without tracking: servos energized when
+    // it reset their tracking (T-010), and outputs a command or the slider drove
+    // that the new config makes disabled servos (T-015). Each
     // CheckServos tick (not while loading) sends an off, via StepReloadRelease, to
     // those that still need one (ChannelsToReleaseAfterReload), and clears a bit only
     // once its off is queued, so a failed enqueue retries instead of leaving the servo
     // powered. Guarded by stateMutex.
     uint32_t pendingReloadRelease = 0;
+    // Disabled channels QueueCommand has warned about since the last config load
+    // (MarkDisabledWarned, T-015): one warning per channel per config. Guarded by
+    // stateMutex; LoadConfig clears it.
+    uint32_t disabledWarned = 0;
     int idx;
     int baudRate;
 
@@ -104,7 +110,7 @@ private:
     // logs with identity and calls recordLastPos or reconcileLimits. Both
     // positions are in µs and share one encoder (EncodeMaestroTarget);
     // lastPosUs is the pre-position frame: -1 sends none, 0 sends an
-    // explicit off first (HomeServos). setServoOff enqueues one frame with
+    // explicit off first (HomeServos, for a servo; PlanHomeMove decides). setServoOff enqueues one frame with
     // `wait` and returns the result -- CheckServos calls it with stateMutex
     // held and wait 0; Panic with stateMutex released and 500 ms.
     SendStage setServoPosition(uint8_t channel, int targetUs, int lastPosUs, int speed, int acceleration);
@@ -117,6 +123,13 @@ private:
     // move: a frame that did not go out leaves the previous value in force.
     // Caller holds `mutex`; takes stateMutex briefly.
     void reconcileLimits(int channel, SendStage stage, int oldSpeed, int oldAccel);
+    // Homes every enabled channel, and drives each channel set in `driveOff` (disabled
+    // outputs the reload found driven, T-015) to its digital off level, deciding each
+    // with PlanHomeMove. LoadConfig only: the mask comes from its PlanReload.
+    void HomeServos(uint32_t driveOff);
+    // Logs the disabled outputs a reload's drive-off didn't reach (T-015); no-op for 0.
+    // `retried`: the next config sync will try them again.
+    void logDriveOffLost(uint32_t lost, bool retried);
     EnqueueResult setServoOff(uint8_t channel, TickType_t wait);
     int getServoPosition(uint8_t channel);
     // Takes `mutex` itself via sendQueueMsg -- never call with `mutex` held.
@@ -148,7 +161,6 @@ public:
 
     void UpdateConfig(QueueHandle_t queue, int baud);
     void LoadConfig();
-    void HomeServos();
     void QueueCommand(uint8_t *cmd);
     void SetServoPosition(int channel, int ms);
     // A channel's config and last commanded target, copied under stateMutex
