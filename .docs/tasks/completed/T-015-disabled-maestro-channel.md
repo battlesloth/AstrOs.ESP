@@ -1,6 +1,6 @@
 # T-015: Ignore script commands on a disabled Maestro channel
 
-<!-- File: .docs/tasks/T-015-disabled-maestro-channel.md. Branch: feature/T-015-disabled-maestro-channel. PR title: "T-015: Ignore script commands on a disabled Maestro channel". -->
+<!-- File: .docs/tasks/completed/T-015-disabled-maestro-channel.md (completed 2026-12-11; PR #71). Branch: feature/T-015-disabled-maestro-channel. PR title: "T-015: Ignore script commands on a disabled Maestro channel". -->
 
 ## Context
 
@@ -99,15 +99,15 @@
 
 ## Acceptance criteria
 
-- [ ] `QueueCommand` ignores a disabled channel as pinned: no frame, no state change, the pinned warning.
-- [ ] `SetServoPosition` is untouched.
-- [ ] A reload drives each channel `ChannelsToDriveOffAfterReload` returns to its off level through `HomeServos`, with no pre-position frame, and clears its `on`. It sends nothing to a disabled channel that wasn't driven as digital. A driven output that became a disabled servo gets T-010's off instead.
-- [ ] The four helpers have native tests that fail when a helper is mutated: the levels swapped; `enabled`, `isServo`, `on` or the mask ignored.
-- [ ] § D carries the pinned bullet, the same as AstrOs.Server's copy (the § D diff in Verification prints nothing).
-- [ ] Homing sends an enabled output no pre-position frame; a failed drive-off is retried at the next sync; the disabled-channel warning is logged once per channel per config load.
-- [ ] `PlanHomeMove`, `PlanReload` and `MarkDisabledWarned` have native tests that fail when mutated: a servo's or an output's pre-position frame, the `on` clear, the drive-off's mask or `isServo` check, the drive-off level, the read-before-load order, the energized servos dropped, the warning repeated.
-- [ ] QA cases 24–29 are written, the two stale edge cases are rewritten, and `release-regression.md` lists the cases.
-- [ ] On the bench (human-gated, Jeff): cases 24–29 pass.
+- [x] `QueueCommand` ignores a disabled channel as pinned: no frame, no state change, the pinned warning. (Bench case 24, 2026-12-11.)
+- [x] `SetServoPosition` is untouched. (Bench case 26: the slider moves a disabled channel.)
+- [x] A reload drives each channel `ChannelsToDriveOffAfterReload` returns to its off level through `HomeServos`, with no pre-position frame, and clears its `on`. It sends nothing to a disabled channel that wasn't driven as digital. A driven output that became a disabled servo gets T-010's off instead. (Bench cases 25, 27 and 28.)
+- [x] The four helpers have native tests that fail when a helper is mutated: the levels swapped; `enabled`, `isServo`, `on` or the mask ignored. (Six mutations caught, 655/655.)
+- [x] § D carries the pinned bullet, the same as AstrOs.Server's copy (the § D diff in Verification prints nothing). (2026-12-11: the diff against AstrOs.Server `develop`, bcd8f096, prints nothing.)
+- [x] Homing sends an enabled output no pre-position frame; a failed drive-off is retried at the next sync; the disabled-channel warning is logged once per channel per config load. (Native tests; bench cases 24, 27 and 29. The retry isn't reproducible on the bench.)
+- [x] `PlanHomeMove`, `PlanReload` and `MarkDisabledWarned` have native tests that fail when mutated: a servo's or an output's pre-position frame, the `on` clear, the drive-off's mask or `isServo` check, the drive-off level, the read-before-load order, the energized servos dropped, the warning repeated. (Twelve mutations caught, then two more in the per-commit review's fix; 664/664.)
+- [x] QA cases 24–29 are written, the two stale edge cases are rewritten, and `release-regression.md` lists the cases. (The reboot edge case was corrected from the bench.)
+- [x] On the bench (human-gated, Jeff): cases 24–29 pass. (2026-12-11, Jeff; both boards on `9733d66`.)
 
 ## Out of scope
 
@@ -156,3 +156,4 @@
   - Reboot edge case: the plan's steps were wrong. Boot homing sent the enabled relay its off level, so it clicked off at the reset. Only a disabled output stays on: disabled, slider to 2500, master reset, sync — it stayed on with no drive-off line, and the slider to 500 cleared it. The QA plan's edge case and the release-notes clause in PLAN.md now say so.
   - Not walked: the two script-during-sync edge cases and the failed drive-off (timing they need can't be set up on the bench; the native tests and reviews cover them).
   - Seen on the bench, not T-015: a `SERVO_TEST` whose `value` was `undefined` (a bench helper's bug) aborted the master in `handleServoTest`'s `std::stoi` (Backlog, both repos); the bench USB hub dropped once (`error -71`), and the master's USB serial reset the chip as it re-enumerated.
+- [x] PR #71 merged into `develop` (`dc584a8`, 2026-12-11); CI green (both builds, native tests, purity guard, clang-format)

@@ -107,7 +107,7 @@ Cases from the table above. Use the RC build unless a case reads a per-command l
 | E | Overnight soak | RC | |
 | F | Rollback to v1.2.2 | RC → v1.2.2 → RC | |
 
-Maestro 17–23 are T-010's joint bench with AstrOs.Server T-014: passing them here closes T-010. Random spans 12 is T-013's bench with AstrOs.Server T-027. It passed during T-027's QA walk (2026-12-07, Jeff), which closed T-013; here it is a regression check. Random spans 13 is T-014's bench with AstrOs.Server T-032. It passed during T-032's QA walk (2026-12-10, Jeff), which closed T-014; here it is a regression check. Case 5b is retired (T-014). Maestro 24–29 are T-015's bench, run before it merged; here they are a regression check.
+Maestro 17–23 are T-010's joint bench with AstrOs.Server T-014: passing them here closes T-010. Random spans 12 is T-013's bench with AstrOs.Server T-027. It passed during T-027's QA walk (2026-12-07, Jeff), which closed T-013; here it is a regression check. Random spans 13 is T-014's bench with AstrOs.Server T-032. It passed during T-032's QA walk (2026-12-10, Jeff), which closed T-014; here it is a regression check. Case 5b is retired (T-014). Maestro 24–29 are T-015's bench. They passed before it merged (2026-12-11, Jeff), which closed T-015; here they are a regression check.
 
 **Not covered** (Jeff, 2026-11-23: none of this hardware is available). The release notes must say so:
 - **`lolin_d32_pro`:** builds and ships, but isn't run on hardware.
