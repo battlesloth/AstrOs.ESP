@@ -145,5 +145,14 @@
 - [x] Amendment tests first: five failing against stubs, then green. Twelve mutations caught (each pre-position frame, the `on` clear, the drive-off's mask, `isServo` check and level, the warning repeated or never recorded, the read-before-load order, the energized servos dropped, the release-outputs mask off by one; that last one needed a new own-bit test). 662/662; both boards build
 - [x] Per-commit review of the amendment: no Critical. Important: the mutex-timeout paths promised a retry the copy had already cancelled (it resets `on`); `PlanReload` now keeps the drive-off channels marked driven (test seen failing first). Minors fixed: tighter `PlanHomeMove` and `MarkDisabledWarned` tests (two mutations caught), `HomeMove.ms` → `targetUs`, comment drift, case 29's error-LED note. 664/664
 - [x] Commit the amendment
-- [ ] AstrOs.Server's § D copy (doc-only, its `develop`), then the § D diff
-- [ ] Bench: cases 24–29 (Jeff)
+- [x] AstrOs.Server's § D copy (bcd8f096 on its `develop`); the § D diff prints nothing
+- [x] Bench (Jeff, 2026-12-11): master and padawan on 1.3.0-dev.201 (`9733d66`), AstrOs.Server `develop`'s built API, the master's body Maestro with CH 1 Relay on ch0. Cases 24–29 pass, run one step at a time with Jeff calling what moved or clicked and the console checked after each step:
+  - 24: disabled Right Pan (ch1) stayed still while the other three servos moved; one warning per config (`first: 1|1000|1|1|0|0|0`), none on the second run, re-armed by a sync; no `Turning off servo 1`; the sync's homing skipped ch1; re-enabled, it moved with no warning.
+  - 25: the disable sync logged `drove disabled outputs 0x000001`; the run left the relay silent with one warning; the next sync logged no drive-off.
+  - 26: the slider moved disabled Right Pan to 1830, 1300 and 1565 and it released ~5 s later, no warning; on the disabled relay the slider turned it on and the next sync drove it off with the drive-off line.
+  - 27: every step as the plan says, both Default High halves; a 30 ms control blip was audible as a double click, and neither no-pulse step clicked (enabling Default High on a relay already High, and the drive-off of a Default High relay already at 2500).
+  - 28: no drive-off line; `CheckServos: module 1 sent offs to channels 0x000001 left energized by a reload` 400 ms after `Homing Servos`; the relay clicked off.
+  - 29: the Default High relay stayed on through two syncs and a master reset (USB chip reset; the Maestro stayed powered, its error LED off).
+  - Reboot edge case: the plan's steps were wrong. Boot homing sent the enabled relay its off level, so it clicked off at the reset. Only a disabled output stays on: disabled, slider to 2500, master reset, sync — it stayed on with no drive-off line, and the slider to 500 cleared it. The QA plan's edge case and the release-notes clause in PLAN.md now say so.
+  - Not walked: the two script-during-sync edge cases and the failed drive-off (timing they need can't be set up on the bench; the native tests and reviews cover them).
+  - Seen on the bench, not T-015: a `SERVO_TEST` whose `value` was `undefined` (a bench helper's bug) aborted the master in `handleServoTest`'s `std::stoi` (Backlog, both repos); the bench USB hub dropped once (`error -71`), and the master's USB serial reset the chip as it re-enumerated.
