@@ -2,10 +2,12 @@
 
 This document is checked into both **AstrOs.Server** and **AstrOs.ESP** at the same content. Any change must be made in both repos at the same commit; sub-projects code against this file. Do not let the two copies drift.
 
-It covers the two cross-repo wire surfaces:
+It covers these cross-repo wire surfaces:
 
 - **A.** Server ↔ Master ESP, over serial.
 - **B.** Master ESP ↔ Padawan ESPs, over ESP-NOW.
+- **C.** Animation script commands: the per-controller script string inside `DEPLOY_SCRIPT`, including random-span types 6 and 7.
+- **D.** Module config: the per-controller config string inside `DEPLOY_CONFIG`, including the Maestro channel entry and its release-time field.
 
 The Server ↔ Vue WebSocket contract (`flashJobStarted`, `flashControllerUpdate`, etc.) lives in AstrOs.Server only; see `.docs/plans/20260427-2202-firmware-ota-decomposition.md` § "Server ↔ Vue".
 
@@ -256,6 +258,103 @@ Master                                 Padawan
 - v1: abort the failing padawan and move on. Wire format leaves room for resume-from-seq-N (`next-expected-seq` field) but it is not implemented in v1.
 - `OTA_END_ACK HASH_MISMATCH`: padawan refuses the commit; partition stays bootable on the previous image.
 - Reboot watchdog: padawan boots into new firmware, must call `esp_ota_mark_app_valid_cancel_rollback` on first successful POLL_ACK back to master. Otherwise the bootloader auto-rolls back on next boot.
+
+## C. Animation script commands (Server → ESP, inside `DEPLOY_SCRIPT`)
+
+Added 2026-10-22 for random span events (spec: AstrOs.Server `.docs/specs/20261022-0748-random-span-events-design.md`). Types 0–5 are documented here as they already exist. Types 6 and 7 are new.
+
+Type 6 grew to 14 fields on 2026-12-09, before any release carried it (spec: AstrOs.Server `.docs/specs/20261209-0745-random-span-speed-range-design.md`).
+
+### Grammar
+
+- A controller's script is one string: commands separated by `;`, fields within a command separated by `|`. There is no trailing `;`. All fields in types 6 and 7 are base-10 integers.
+- Field 0 is the command type. Field 1 is the **delta**: the milliseconds to wait *after* dispatching this command before the next one. It is not an absolute time. Only the last command of a same-time group, in wire order, carries the delta; the others carry `0` and come first, so the whole group dispatches before the wait. The firmware floors every delta at 10 ms.
+- The server pads every controller's script with type-0 buffer commands at t = 0 and at the script's end, so all controllers finish together. The script's end is the latest event start **or random-span end** across all controllers.
+- **Unknown types:** firmware skips a command whose type it doesn't know, but still waits out its delta. Builds before ESP T-009 therefore drop types 6/7 and keep the rest of the script on time.
+
+| Type | Name (Server `CommandType` / ESP `MODULE_TYPE`) | Fields |
+|---|---|---|
+| 0 | `none` / `NONE` | `0\|delta\|0` |
+| 1 | `maestro` / `MAESTRO` | `1\|delta\|maestroIdx\|channel\|position\|speed\|accel` |
+| 2 | `i2c` / `I2C` | `2\|delta\|i2cAddr\|message` |
+| 3 | `genericSerial` / `GENERIC_SERIAL` | `3\|delta\|uartCh\|baud\|value` |
+| 4 | `kangaroo` / `KANGAROO` | `4\|delta\|uartCh\|baud\|ch\|action\|speed\|position` |
+| 5 | `gpio` / `GPIO` | `5\|delta\|gpioChannel\|0 or 1` |
+| 6 | `maestroRandom` / `MAESTRO_RANDOM` | `6\|delta\|maestroIdx\|channel\|spanMs\|minGapMs\|maxGapMs\|minPos\|maxPos\|minMove\|maxMove\|minSpeed\|maxSpeed\|accel` (14 fields) |
+| 7 | `gpioRandom` / `GPIO_RANDOM` | `7\|delta\|gpioChannel\|spanMs\|minGapMs\|maxGapMs` (6 fields) |
+
+When extending this table, **append**. Never renumber.
+
+### Types 6 and 7: random spans
+
+- **When it's sent:** a random span is sent once, at its start time. `spanMs` is the span's length. The firmware makes the first change at the start, then one change after each gap. It issues no change at or after `start + spanMs`. An event at exactly the span's end time is dispatched normally and wins.
+- **Type 6, servo channel:** moves to a random position. Positions and moves are integer percents of the channel's configured µs range, before inversion, the same as type 1. `maxMove` = `0` means "no max". The server always sends `accel` as `0`.
+- **Type 6, digital channel** (Maestro channel with `isServo = false`): toggles between 500 µs and 2500 µs. The server sends `minPos`, `maxPos`, `minMove`, `maxMove`, `minSpeed`, `maxSpeed` and `accel` as `0`, and firmware ignores them.
+- **Type 7:** toggles an ESP GPIO channel.
+- **Valid values.** The firmware rejects a command that breaks any of these, logs it, and skips it; its delta still applies. The server skips an invalid span the same way, replacing it with a type-0 command that carries the same delta. Before validating, the server rounds `spanMs`, `minGapMs` and `maxGapMs` to whole milliseconds (seconds × 1000 isn't exact in floating point). Every other field must already be an integer.
+  - all spans:
+    - `maestroIdx`, `channel` and `gpioChannel` ≥ 0
+    - `spanMs ≥ minGapMs`
+    - `maxGapMs ≥ minGapMs`
+    - `minGapMs ≥ 20` (digital and GPIO)
+  - servo channels only:
+    - `minGapMs ≥ 100`
+    - `0 ≤ minPos < maxPos ≤ 100`
+    - `1 ≤ minMove ≤ maxPos − minPos`
+    - `maxMove = 0`, or `minMove ≤ maxMove ≤ maxPos − minPos`
+    - `minSpeed = maxSpeed = 0` (unlimited), or `1 ≤ minSpeed ≤ maxSpeed ≤ 255`
+    - `0 ≤ accel ≤ 255`
+- **Servo move rule** (firmware):
+  - **Direction:** room up is `maxPos − current` and room down is `current − minPos`. If neither has room for `minMove` (possible only when `minMove > (maxPos − minPos) / 2`), the move goes to the farther limit, `maxPos` or `minPos`, and a tie picks at random. That move is shorter than `minMove`, and the next one starts from the limit, where the whole range is room. Otherwise, if only one direction has room for `minMove`, the move takes it. Otherwise, if the current position ≤ `minPos + minMove`, move up; if it is ≥ `maxPos − minMove`, move down; otherwise pick a random direction.
+  - **Size:** uniform between `minMove` and `min(maxMove, room left in that direction)`. With no max, the bound is the room left.
+  - **Speed:** each move's speed is a uniform whole number in `[minSpeed, maxSpeed]`, drawn after the target and before the gap. `minSpeed = maxSpeed` draws nothing and uses that speed. The move and its travel estimate both use the drawn speed.
+  - **Clamp:** the result is clamped to `[minPos, maxPos]`.
+  - **Starting outside the range:** if the current position is outside `[minPos, maxPos]` at the start, the first move goes to a uniform random position inside the range.
+  - **Gap after each move:** the larger of a uniform draw in `[minGapMs, maxGapMs]` and the estimated travel time for that move at its drawn speed.
+- **GPIO and digital toggle:** each change flips the output. Gaps are a uniform draw in `[minGapMs, maxGapMs]`, never stretched.
+- **Stopping:**
+  - Panic and config reload stop every active span.
+  - A new span on the same channel replaces the old one.
+  - Manual commands (`RUN_COMMAND`, `SERVO_TEST`) do not stop a span.
+
+## D. Module config (Server → ESP, inside `DEPLOY_CONFIG`)
+
+Added 2026-11-22 for per-channel servo release times (spec: AstrOs.Server `.docs/specs/20261122-0847-per-channel-servo-release-design.md`). The format before field 8 already existed and is documented here as it stands.
+
+### Grammar
+
+- One controller's config is one string: sections separated by `;`, and each section's parts separated by `@`. There is no trailing `;`. Every number is base 10.
+- The first part of a section is its module type number, which firmware reads as an integer. It must be numeric: a non-numeric type aborts on firmware built without exceptions.
+- **Unknown section types:** firmware skips a section whose type it doesn't know. Verified back to v1.2.0 (`saveModuleConfigs`, `default: break`).
+
+| Type | Section | Parts |
+|---|---|---|
+| 5 | onboard GPIO | `5@<level>\|<level>\|…`, one `0`/`1` per GPIO channel in channel order (`1` = default high; a disabled channel sends `0`) |
+| 1 | Maestro module | `1@<idx>:<uartChannel>:<baud>@<entry>\|<entry>\|…`, one section per Maestro module; `idx` is the module's id in script commands (§ C `maestroIdx`) |
+
+### Maestro channel entry
+
+`id:enabled:isServo:minPos:maxPos:home:inverted:releaseMs`
+
+| # | Field | Values |
+|---|---|---|
+| 1 | `id` | channel number, ≥ 0 |
+| 2 | `enabled` | `0` / `1` |
+| 3 | `isServo` | `1` servo, `0` digital |
+| 4–6 | `minPos`, `maxPos`, `home` | µs |
+| 7 | `inverted` | `0` / `1` |
+| 8 | `releaseMs` | the minimum time a servo channel stays powered after a move, in whole ms; the server sends 1000–120000; digital channels ignore it |
+
+- **Release rule:** a servo channel powers off at max(`releaseMs`, modeled travel + 10 %).
+- **Disabled (`enabled` 0), firmware ≥ 1.3.0:** script commands and `RUN_COMMAND` for the channel are ignored, with one warning per channel per config load; homing, panic and random spans skip it; `SERVO_TEST` still moves it, and a servo it moved still releases on its deadline. A reload that leaves a channel a disabled digital output drives it once to its off level (500 µs, or 2500 µs when inverted), with no pre-position frame, if a command or `SERVO_TEST` drove it as an output since the previous reload; the controller forgets that across a reboot. If the frame can't be queued, the next reload tries again. A driven output the reload makes a disabled servo gets one off (target 0) instead.
+- **Firmware ≥ 1.3.0:**
+  - Accepts 7 or more fields. With 7 fields, `releaseMs` is 5000.
+  - An 8th field that isn't a whole number in 1000–120000 keeps the channel, with `releaseMs` 5000 and a warning.
+  - Fields after the 8th are ignored, and the channel is kept.
+  - An entry with fewer than 7 fields, or a bad required field, is dropped, as before.
+- **Firmware < 1.3.0 drops every entry that doesn't have exactly 7 fields.** The server therefore sends config only to controllers reporting firmware ≥ 1.3.0 (its config-sync gate), and it always sends 8 fields.
+- Firmware stores the entries unchanged on the SD card (`/sdcard/maestro/<idx>.cfg`) and re-parses them at boot and on every config reload. A controller rolled back to 1.2.x after a 1.3.0 sync drops its Maestro channels until it is reflashed.
+- **Adding a field:** append it. A new field still needs the server to gate on the firmware version that understands it, so the setting isn't silently ignored.
 
 ## How to amend this document
 

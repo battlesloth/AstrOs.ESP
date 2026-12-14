@@ -31,8 +31,10 @@
 #include <OtaQueueMessage.h>
 #include <OtaReceiver.hpp>
 #include <OtaWriter.hpp>
+#include <RandomEffectsController.hpp>
 #include <SerialModule.hpp>
 
+#include <AstrOsCommandLog.h>
 #include <AstrOsEspNow.h>
 #include <AstrOsInterfaceResponseMsg.hpp>
 #include <AstrOsNames.h>
@@ -113,6 +115,8 @@ static std::atomic<uint32_t> dispatchMallocFailureCount{0};
  * animation
  **********************************/
 #define QUEUE_LENGTH 5
+#define SERIAL_CHANNEL_QUEUE_LENGTH 10
+#define SERIAL_HOLD_MS 30 // after a SERIAL_MSG_BYTES_THEN_HOLD message
 
 /**********************************
  * Reset Button
@@ -158,6 +162,7 @@ void init(void);
 static void loadConfig();
 static void loadMaestroConfigs();
 static void loadGpioConfig();
+static MaestroChannelRead readMaestroChannel(int module, int channel, MaestroChannelSnapshot *out);
 
 // timers
 static void initTimers(void);
@@ -225,6 +230,12 @@ void app_main()
     xTaskCreatePinnedToCore(&servoQueueTask, "servo_queue_task", 4096, (void *)servoQueue, 10, NULL, 1);
     xTaskCreatePinnedToCore(&i2cQueueTask, "i2c_queue_task", 3072, (void *)i2cQueue, 8, NULL, 1);
     xTaskCreatePinnedToCore(&gpioQueueTask, "gpio_queue_task", 3072, (void *)gpioQueue, 8, NULL, 1);
+    if (xTaskCreatePinnedToCore(&RandomEffectsController::TaskEntry, "random_effects_task", 4096, NULL, 8, NULL, 1) !=
+        pdPASS)
+    {
+        ESP_LOGE(TAG, "Failed to create random_effects_task — aborting init");
+        abort();
+    }
     if (xTaskCreatePinnedToCore(&otaReceiverTask, "ota_receiver_task", 4096, (void *)otaQueue, 6, NULL, 1) != pdPASS)
     {
         ESP_LOGE(TAG, "Failed to create ota_receiver_task — aborting init");
@@ -271,6 +282,7 @@ void init(void)
 {
     ESP_LOGI(TAG, "init called");
     ESP_LOGI(TAG, "AstrOs.ESP version %s (sha: %s)", AstrOsConstants::Version, AstrOsConstants::GitSha);
+    ESP_LOGI(TAG, "Verbose command logs: %s", ASTROS_VERBOSE_COMMANDS_ENABLED ? "on" : "off");
 
     gpio_config_t io_conf;
     io_conf.intr_type = GPIO_INTR_POSEDGE; // Interrupt on rising edge
@@ -285,8 +297,8 @@ void init(void)
     animationQueue = xQueueCreate(QUEUE_LENGTH, sizeof(queue_ani_cmd_t));
     serviceQueue = xQueueCreate(QUEUE_LENGTH, sizeof(queue_svc_cmd_t));
     interfaceResponseQueue = xQueueCreate(QUEUE_LENGTH, sizeof(astros_interface_response_t));
-    serialCh1Queue = xQueueCreate(10, sizeof(queue_serial_msg_t));
-    serialCh2Queue = xQueueCreate(10, sizeof(queue_serial_msg_t));
+    serialCh1Queue = xQueueCreate(SERIAL_CHANNEL_QUEUE_LENGTH, sizeof(queue_serial_msg_t));
+    serialCh2Queue = xQueueCreate(SERIAL_CHANNEL_QUEUE_LENGTH, sizeof(queue_serial_msg_t));
     servoQueue = xQueueCreate(20, sizeof(queue_msg_t));
     i2cQueue = xQueueCreate(16, sizeof(queue_msg_t));
     gpioQueue = xQueueCreate(10, sizeof(queue_msg_t));
@@ -305,6 +317,13 @@ void init(void)
     if (maestroModulesMutex == NULL)
     {
         ESP_LOGE(TAG, "Failed to create maestroModulesMutex — aborting init");
+        abort();
+    }
+
+    if (!RandomEffectsCtrl.Init(
+            {.servoQueue = servoQueue, .gpioQueue = gpioQueue, .readMaestroChannel = &readMaestroChannel}))
+    {
+        ESP_LOGE(TAG, "Failed to initialize RandomEffectsCtrl — aborting init");
         abort();
     }
 
@@ -620,11 +639,13 @@ static void maintenanceTimerCallback(void *arg)
     uint32_t rxOverflow = astrosRxOverflowCount.load(std::memory_order_relaxed);
     uint32_t espnowMallocFail = espnowMallocFailureCount.load(std::memory_order_relaxed);
     uint32_t dispatchMallocFail = dispatchMallocFailureCount.load(std::memory_order_relaxed);
-    if (rxOverflow != 0 || espnowMallocFail != 0 || dispatchMallocFail != 0)
+    uint32_t randomMallocFail = RandomEffectsCtrl.MallocFailureCount();
+    if (rxOverflow != 0 || espnowMallocFail != 0 || dispatchMallocFail != 0 || randomMallocFail != 0)
     {
         ESP_LOGW(TAG,
-                 "err-counters rx-overflow=%" PRIu32 " espnow-malloc-fail=%" PRIu32 " dispatch-malloc-fail=%" PRIu32,
-                 rxOverflow, espnowMallocFail, dispatchMallocFail);
+                 "err-counters rx-overflow=%" PRIu32 " espnow-malloc-fail=%" PRIu32 " dispatch-malloc-fail=%" PRIu32
+                 " random-malloc-fail=%" PRIu32,
+                 rxOverflow, espnowMallocFail, dispatchMallocFail, randomMallocFail);
     }
 }
 
@@ -645,6 +666,11 @@ void animationDispatchTask(void *arg)
 
         if (AnimationCtrl.scriptIsLoaded())
         {
+            // A random span's dispatch time, stamped BEFORE the fetch: the fetch
+            // and AnimationCtrl.panicStop() serialize on animationMutex, so a span
+            // fetched before a panic is always stamped before the panic clears the
+            // spans (RandomEffectsCtrl.StopAll) and can't start after it.
+            uint32_t fetchMs = RandomEffectsController::NowMs();
             auto cmd = AnimationCtrl.getNextCommandPtr();
 
             if (cmd == nullptr)
@@ -677,7 +703,7 @@ void animationDispatchTask(void *arg)
                 case MODULE_TYPE::KANGAROO:
                 case MODULE_TYPE::GENERIC_SERIAL:
                 {
-                    ESP_LOGI(TAG, "Serial command val: %s", val.c_str());
+                    ASTROS_LOG_CMD(TAG, "Serial command val: %s", val.c_str());
 
                     // replace any occurances of \n with actual new line character
                     std::string formatted;
@@ -704,7 +730,7 @@ void animationDispatchTask(void *arg)
                     serialMsg.data = (uint8_t *)malloc(formatted.size() + 1);
                     if (serialMsg.data == NULL)
                     {
-                        ESP_LOGE(TAG, "Malloc serial dispatch data fail");
+                        ESP_LOGE(TAG, "Malloc serial dispatch data fail, dropped: %.64s", val.c_str());
                         dispatchMallocFailureCount.fetch_add(1, std::memory_order_relaxed);
                         break;
                     }
@@ -715,7 +741,7 @@ void animationDispatchTask(void *arg)
                     {
                         if (xQueueSend(serialCh1Queue, &serialMsg, pdMS_TO_TICKS(2000)) != pdTRUE)
                         {
-                            ESP_LOGW(TAG, "Send serial queue fail");
+                            ESP_LOGW(TAG, "Send serial queue fail, channel 1, dropped: %.64s", val.c_str());
                             free(serialMsg.data);
                         }
                     }
@@ -723,7 +749,7 @@ void animationDispatchTask(void *arg)
                     {
                         if (xQueueSend(serialCh2Queue, &serialMsg, pdMS_TO_TICKS(2000)) != pdTRUE)
                         {
-                            ESP_LOGW(TAG, "Send serial queue fail");
+                            ESP_LOGW(TAG, "Send serial queue fail, channel 2, dropped: %.64s", val.c_str());
                             free(serialMsg.data);
                         }
                     }
@@ -736,13 +762,13 @@ void animationDispatchTask(void *arg)
                 }
                 case MODULE_TYPE::MAESTRO:
                 {
-                    ESP_LOGI(TAG, "Maestro command val: %s", val.c_str());
+                    ASTROS_LOG_CMD(TAG, "Maestro command val: %s", val.c_str());
                     queue_msg_t servoMsg;
                     servoMsg.message_id = module;
                     servoMsg.data = (uint8_t *)malloc(val.size() + 1);
                     if (servoMsg.data == NULL)
                     {
-                        ESP_LOGE(TAG, "Malloc servo dispatch data fail");
+                        ESP_LOGE(TAG, "Malloc servo dispatch data fail, dropped: %.64s", val.c_str());
                         dispatchMallocFailureCount.fetch_add(1, std::memory_order_relaxed);
                         break;
                     }
@@ -751,20 +777,20 @@ void animationDispatchTask(void *arg)
 
                     if (xQueueSend(servoQueue, &servoMsg, pdMS_TO_TICKS(2000)) != pdTRUE)
                     {
-                        ESP_LOGW(TAG, "Send servo queue fail");
+                        ESP_LOGW(TAG, "Send servo queue fail, dropped: %.64s", val.c_str());
                         free(servoMsg.data);
                     }
                     break;
                 }
                 case MODULE_TYPE::I2C:
                 {
-                    ESP_LOGI(TAG, "I2C command val: %s", val.c_str());
+                    ASTROS_LOG_CMD(TAG, "I2C command val: %s", val.c_str());
                     queue_msg_t i2cMsg;
                     i2cMsg.message_id = 0;
                     i2cMsg.data = (uint8_t *)malloc(val.size() + 1);
                     if (i2cMsg.data == NULL)
                     {
-                        ESP_LOGE(TAG, "Malloc i2c dispatch data fail");
+                        ESP_LOGE(TAG, "Malloc i2c dispatch data fail, dropped: %.64s", val.c_str());
                         dispatchMallocFailureCount.fetch_add(1, std::memory_order_relaxed);
                         break;
                     }
@@ -773,20 +799,20 @@ void animationDispatchTask(void *arg)
 
                     if (xQueueSend(i2cQueue, &i2cMsg, pdMS_TO_TICKS(2000)) != pdTRUE)
                     {
-                        ESP_LOGW(TAG, "Send i2c queue fail");
+                        ESP_LOGW(TAG, "Send i2c queue fail, dropped: %.64s", val.c_str());
                         free(i2cMsg.data);
                     }
                     break;
                 }
                 case MODULE_TYPE::GPIO:
                 {
-                    ESP_LOGI(TAG, "GPIO command val: %s", val.c_str());
+                    ASTROS_LOG_CMD(TAG, "GPIO command val: %s", val.c_str());
                     queue_msg_t gpioMsg;
                     gpioMsg.message_id = 0;
                     gpioMsg.data = (uint8_t *)malloc(val.size() + 1);
                     if (gpioMsg.data == NULL)
                     {
-                        ESP_LOGE(TAG, "Malloc gpio dispatch data fail");
+                        ESP_LOGE(TAG, "Malloc gpio dispatch data fail, dropped: %.64s", val.c_str());
                         dispatchMallocFailureCount.fetch_add(1, std::memory_order_relaxed);
                         break;
                     }
@@ -795,12 +821,21 @@ void animationDispatchTask(void *arg)
 
                     if (xQueueSend(gpioQueue, &gpioMsg, pdMS_TO_TICKS(2000)) != pdTRUE)
                     {
-                        ESP_LOGW(TAG, "Send gpio queue fail");
+                        ESP_LOGW(TAG, "Send gpio queue fail, dropped: %.64s", val.c_str());
                         free(gpioMsg.data);
                     }
                     break;
                 }
+                case MODULE_TYPE::MAESTRO_RANDOM:
+                case MODULE_TYPE::GPIO_RANDOM:
+                {
+                    // The script's delta applies as usual; Submit waits at most 100 ms.
+                    ASTROS_LOG_CMD(TAG, "Random span command val: %s", val.c_str());
+                    RandomEffectsCtrl.Submit(ct, val, fetchMs);
+                    break;
+                }
                 default:
+                    ESP_LOGW(TAG, "Unknown command type %d skipped (delta kept)", static_cast<int>(ct));
                     break;
                 }
 
@@ -834,8 +869,8 @@ void animationDispatchTask(void *arg)
 static void servoShutdownTimerCallback(void *arg)
 {
     // Snapshot module handles under the mutex, then release it before calling
-    // CheckServos(): CheckServos can enqueue UART commands via sendQueueMsg,
-    // which spins on a per-module mutex. Holding maestroModulesMutex across
+    // CheckServos(): CheckServos try-takes the per-module send mutex (zero
+    // wait) to enqueue an off frame. Holding maestroModulesMutex across
     // that would block the esp_timer task and any other caller of the map.
     // shared_ptr ownership keeps each module alive for the duration of the
     // snapshot even if loadMaestroConfigs removes it concurrently.
@@ -1263,6 +1298,11 @@ void serviceQueueTask(void *arg)
             case SERVICE_COMMAND::RELOAD_CONFIG:
             {
                 ESP_LOGI(TAG, "Reloading config");
+                // Channel ranges may change, so every random span stops first (T-009).
+                if (!RandomEffectsCtrl.StopAll("Config reload", pdMS_TO_TICKS(1000)))
+                {
+                    ESP_LOGE(TAG, "Config reload: random span table mutex timeout - random spans NOT stopped");
+                }
                 loadMaestroConfigs();
                 loadGpioConfig();
                 break;
@@ -1374,75 +1414,67 @@ void animationQueueTask(void *arg)
 }
 */
 
-void serialCh1QueueTask(void *arg)
+// Both serial channels run this loop, so they can't drift. It handles every
+// message already queued, then waits a tick: a Maestro change is three or four
+// messages, and one per tick would make each change cost 30-40 ms. Capped at one queue
+// length, so a producer refilling the queue can't keep the task from yielding.
+static void serialChannelQueueLoop(QueueHandle_t queue, SerialModule &channel, const char *name)
 {
-    QueueHandle_t serialCh1Queue;
-
-    serialCh1Queue = (QueueHandle_t)arg;
     queue_serial_msg_t msg;
 
     while (1)
     {
-        if (xQueueReceive(serialCh1Queue, &(msg), 0))
-        {
-            auto highWaterMark = uxTaskGetStackHighWaterMark(NULL);
-            if (highWaterMark < 500)
-            {
-                ESP_LOGW(TAG, "Serial CH1 Queue Stack HWM: %d", highWaterMark);
-            }
+        int handled = 0;
 
+        while (handled < SERIAL_CHANNEL_QUEUE_LENGTH && xQueueReceive(queue, &(msg), 0))
+        {
             if (msg.message_id == 0)
             {
-                SerialChannel1.SendCommand(msg.data);
+                channel.SendCommand(msg.data);
             }
-            else if (msg.message_id == 1)
+            else if (msg.message_id == SERIAL_MSG_BYTES || msg.message_id == SERIAL_MSG_BYTES_THEN_HOLD)
             {
                 std::string str(reinterpret_cast<char *>(msg.data), msg.dataSize);
 
                 ESP_LOGD(TAG, "Serial message: %s", str.c_str());
 
-                SerialChannel1.SendBytes(msg.baudrate, msg.data, msg.dataSize);
+                channel.SendBytes(msg.baudrate, msg.data, msg.dataSize);
             }
 
             free(msg.data);
+            handled++;
+
+            if (msg.message_id == SERIAL_MSG_BYTES_THEN_HOLD)
+            {
+                // The hold starts when the frame is on the wire: at 9600 baud the
+                // TX FIFO can still have over 100 ms of bytes ahead of it.
+                channel.WaitTxDone();
+                // One tick more: vTaskDelay(n) can end up to a tick short of n.
+                vTaskDelay(pdMS_TO_TICKS(SERIAL_HOLD_MS) + 1);
+            }
         }
+
+        if (handled > 0)
+        {
+            auto highWaterMark = uxTaskGetStackHighWaterMark(NULL);
+            if (highWaterMark < 500)
+            {
+                ESP_LOGW(TAG, "Serial %s Queue Stack HWM: %d", name, highWaterMark);
+            }
+        }
+
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 }
 
+void serialCh1QueueTask(void *arg)
+{
+    serialChannelQueueLoop((QueueHandle_t)arg, SerialChannel1, "CH1");
+}
+
 void serialCh2QueueTask(void *arg)
 {
-    QueueHandle_t serialCh2Queue;
-
-    serialCh2Queue = (QueueHandle_t)arg;
-    queue_serial_msg_t msg;
-
-    while (1)
-    {
-        if (xQueueReceive(serialCh2Queue, &(msg), 0))
-        {
-            auto highWaterMark = uxTaskGetStackHighWaterMark(NULL);
-            if (highWaterMark < 500)
-            {
-                ESP_LOGW(TAG, "Serial CH2 Queue Stack HWM: %d", highWaterMark);
-            }
-
-            if (msg.message_id == 0)
-            {
-                SerialChannel2.SendCommand(msg.data);
-            }
-            else if (msg.message_id == 1)
-            {
-                std::string str(reinterpret_cast<char *>(msg.data), msg.dataSize);
-
-                ESP_LOGD(TAG, "Serial message: %s", str.c_str());
-                SerialChannel2.SendBytes(msg.baudrate, msg.data, msg.dataSize);
-            }
-
-            free(msg.data);
-        }
-        vTaskDelay(pdMS_TO_TICKS(10));
-    }
+    serialChannelQueueLoop((QueueHandle_t)arg, SerialChannel2, "CH2");
 }
 
 void servoQueueTask(void *arg)
@@ -1465,10 +1497,11 @@ void servoQueueTask(void *arg)
             ESP_LOGD(TAG, "Servo Command received on queue => %s", msg.data);
 
             // Snapshot the target module under maestroModulesMutex, then
-            // release before calling QueueCommand(): QueueCommand ultimately
-            // calls sendQueueMsg() which spins on a per-module mutex and
-            // blocks on queue sends. Holding the map mutex across that would
-            // stall loadMaestroConfigs() and other callers of the map. The
+            // release before calling QueueCommand(): QueueCommand takes the
+            // per-module send mutex once (bounded, ~2.2 s worst case) and then
+            // enqueues up to four frames, each blocking up to 500 ms on the
+            // serial queue. Holding the map mutex across that would stall
+            // loadMaestroConfigs() and other callers of the map. The
             // shared_ptr keeps the module alive for the duration of the call
             // even if a concurrent config reload removes it from the map.
             std::shared_ptr<MaestroModule> target;
@@ -1518,7 +1551,7 @@ void i2cQueueTask(void *arg)
                 ESP_LOGW(TAG, "I2C Queue Stack HWM: %d", highWaterMark);
             }
 
-            ESP_LOGI(TAG, "I2C Command received on queue => %d, %s", msg.message_id, msg.data);
+            ASTROS_LOG_CMD(TAG, "I2C Command received on queue => %d, %s", msg.message_id, msg.data);
 
             if (msg.message_id == 0)
             {
@@ -1769,6 +1802,29 @@ static void loadConfig()
     }
 }
 
+// RandomEffectsCtrl's view of one Maestro channel. Same lookup as
+// servoQueueTask: the shared_ptr keeps the module alive past a concurrent reload.
+static MaestroChannelRead readMaestroChannel(int module, int channel, MaestroChannelSnapshot *out)
+{
+    std::shared_ptr<MaestroModule> target;
+    if (xSemaphoreTake(maestroModulesMutex, pdMS_TO_TICKS(1000)) != pdTRUE)
+    {
+        return MaestroChannelRead::MODULES_BUSY;
+    }
+    auto it = maestroModules.find(module);
+    if (it != maestroModules.end())
+    {
+        target = it->second;
+    }
+    xSemaphoreGive(maestroModulesMutex);
+
+    if (!target)
+    {
+        return MaestroChannelRead::NO_MODULE;
+    }
+    return target->GetChannelSnapshot(channel, out) ? MaestroChannelRead::OK : MaestroChannelRead::NO_CHANNEL;
+}
+
 static void loadMaestroConfigs()
 {
     ESP_LOGI(TAG, "Loading Maestro configurations");
@@ -1839,13 +1895,18 @@ static void loadMaestroConfigs()
                 ESP_LOGE(TAG, "Master node cannot use UART channel 1 for Maestro module %d", cfg.idx);
                 continue; // skip invalid configurations
             }
-            if (cfg.uartChannel == 1)
+            if (cfg.uartChannel == 1 || cfg.uartChannel == 2)
             {
-                maestroModules[cfg.idx] = std::make_shared<MaestroModule>(serialCh1Queue, cfg.idx, cfg.baudrate);
-            }
-            else if (cfg.uartChannel == 2)
-            {
-                maestroModules[cfg.idx] = std::make_shared<MaestroModule>(serialCh2Queue, cfg.idx, cfg.baudrate);
+                QueueHandle_t queue = cfg.uartChannel == 1 ? serialCh1Queue : serialCh2Queue;
+                auto module = std::make_shared<MaestroModule>(queue, cfg.idx, cfg.baudrate);
+                if (!module->IsValid())
+                {
+                    // Mutex creation failed (heap). Keeping the instance would
+                    // dereference a null handle later; drop it and keep running.
+                    ESP_LOGE(TAG, "Maestro module %d not created: out of memory for its mutexes", cfg.idx);
+                    continue;
+                }
+                maestroModules[cfg.idx] = module;
             }
             else
             {
@@ -2139,7 +2200,77 @@ static void handleRunCommand(astros_interface_response_t msg)
 
 static void handlePanicStop(astros_interface_response_t msg)
 {
+    // 1. Stop dispatching: no further script events reach the servo queue.
     AnimationCtrl.panicStop();
+
+    // 1b. Stop every random span (T-009) before the drain below, so no random
+    //     move can be enqueued after it: the random task posts changes only
+    //     while holding its table mutex, and the table is empty once we give
+    //     it back. StopAll also drains its queue and fences the span the
+    //     random task may be holding.
+    if (!RandomEffectsCtrl.StopAll("Panic", pdMS_TO_TICKS(1000)))
+    {
+        ESP_LOGE(TAG, "handlePanicStop: random span table mutex timeout - random spans NOT stopped, a random move "
+                      "can follow the offs");
+    }
+
+    // 2. Drop what is already queued. servoQueue holds up to 20 entries and
+    //    servoQueueTask drains one per pass, so a multi-servo script event can
+    //    leave a burst that would otherwise be encoded and sent AFTER the offs.
+    //    This loop becomes the consumer for each message it removes and frees
+    //    the payload exactly as servoQueueTask does. The serial queues are left
+    //    alone: the off frames enter the same FIFO behind anything already
+    //    there, so the off wins.
+    queue_msg_t pending;
+    int dropped = 0;
+    while (xQueueReceive(servoQueue, &pending, 0) == pdTRUE)
+    {
+        free(pending.data);
+        dropped++;
+    }
+    ESP_LOGI(TAG, "Panic: dropped %d queued servo commands", dropped);
+
+    // 3. De-energize every configured Maestro channel. Snapshot the modules
+    //    under maestroModulesMutex and release it before calling Panic():
+    //    Panic() takes the per-module send mutex (bounded, ~2.2 s) and then
+    //    blocks up to 500 ms per off frame, so it can take seconds. Same
+    //    pattern as servoShutdownTimerCallback, but with the 1 s bound the
+    //    other task-context users of this mutex use: missing the snapshot
+    //    means NO module is de-energized, the worst outcome this handler has.
+    std::vector<std::shared_ptr<MaestroModule>> snapshot;
+    if (xSemaphoreTake(maestroModulesMutex, pdMS_TO_TICKS(1000)) == pdTRUE)
+    {
+        snapshot.reserve(maestroModules.size());
+        for (const auto &entry : maestroModules)
+        {
+            snapshot.push_back(entry.second);
+        }
+        xSemaphoreGive(maestroModulesMutex);
+    }
+    else
+    {
+        ESP_LOGE(TAG, "handlePanicStop: maestroModulesMutex timeout - Maestro offs NOT sent on any module");
+    }
+
+    for (auto &maestroMod : snapshot)
+    {
+        maestroMod->Panic();
+    }
+
+    // 4. One more zero-wait drain: a command the dispatch task had already
+    //    fetched before the halt can land in servoQueue after step 2. Catching
+    //    it here keeps it from being sent after the offs. A command that
+    //    servoQueueTask had already dequeued is the accepted residual.
+    int late = 0;
+    while (xQueueReceive(servoQueue, &pending, 0) == pdTRUE)
+    {
+        free(pending.data);
+        late++;
+    }
+    if (late > 0)
+    {
+        ESP_LOGI(TAG, "Panic: dropped %d late servo command(s) after the offs", late);
+    }
 }
 
 static void handleFormatSD(std::string id)
@@ -2189,8 +2320,9 @@ static void handleServoTest(astros_interface_response_t msg)
         int ms = std::stoi(parts[3]);
 
         // Snapshot the target module under maestroModulesMutex, then release
-        // before calling SetServoPosition(): that path reaches sendQueueMsg()
-        // which spins on a per-module mutex and blocks on queue sends.
+        // before calling SetServoPosition(): it takes the per-module send
+        // mutex once (bounded, ~2.2 s worst case) and then enqueues three
+        // frames, each blocking up to 500 ms on the serial queue.
         // Holding the map mutex across it would stall loadMaestroConfigs()
         // and other callers. The shared_ptr keeps the module alive for the
         // call even if a concurrent config reload removes it from the map.
