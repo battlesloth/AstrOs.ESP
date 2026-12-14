@@ -91,9 +91,9 @@ Cases from the table above. Use the RC build unless a case reads a per-command l
 
 **Since v1.2.2:** T-007–T-009 (random spans), T-010 (per-channel release), T-011 (verbose logs), T-012 (serial-channel drain), T-013 (a random min move up to the whole range), T-014 (a random speed range), T-015 (scripts never move a disabled Maestro channel; homing doesn't pulse a Default High output).
 
-**Unchanged since v1.2.2** (as of 801adfb; re-check at the RC): `AstrOsEspNow*`, `Ota*`, `AstrOsMessaging`, `AstrOsSerialProtocol`, `AnimationController`, `AstrOsAnimationEngine`, `I2cMaster`, `Pca9685`, `AstrOsDisplay`, `sdkconfig`, `platformio.ini`, partitions. So the full OTA and ESP-NOW plans are not re-run: blocks A and B cover them.
+**Unchanged since v1.2.2** (re-checked at v1.3.0-RC.1, 2026-12-14): `AstrOsEspNow*`, `Ota*`, `AstrOsMessaging`, `AstrOsSerialProtocol`, `AnimationController`, `AstrOsAnimationEngine`, `I2cMaster`, `Pca9685`, `AstrOsDisplay`, `sdkconfig`, `platformio.ini`, partitions. So the full OTA and ESP-NOW plans are not re-run: blocks A and B cover them.
 
-**Server:** AstrOs.Server with T-014, which cases 17–19, 21 and 23 and steps A.2 and F.2 need, T-027, which random spans case 12 needs, and T-032, which every Maestro random-spans case needs on this firmware and case 13 tests. Re-upload every script after flashing: this firmware (ESP T-014) refuses the old 13-field type 6. Maestro cases 24–29 upload their scripts while every channel is enabled, so they run against any server, including AstrOs.Server 1.4.0, which refuses an upload with point events on a disabled Maestro channel.
+**Server:** AstrOs.Server with T-014, which cases 17–19, 21 and 23 and steps A.2 and F.2 need, T-027, which random spans case 12 needs, and T-032, which every Maestro random-spans case needs on this firmware and case 13 tests. Re-upload every script after flashing: this firmware (ESP T-014) refuses the old 13-field type 6. Maestro cases 24–29 upload their scripts while every channel is enabled, so they run against any server, including AstrOs.Server 1.3.0 (`develop` since 2026-12-14), which refuses an upload with point events on a disabled Maestro channel.
 
 | Block | Cases | Build | Result |
 |---|---|---|---|
