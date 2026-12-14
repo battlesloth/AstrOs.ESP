@@ -74,6 +74,7 @@ Goal (Jeff, 2026-10-30): `main.cpp` keeps `app_main`, `init` and one-line touchp
 
 ## Backlog (unscheduled candidates)
 
+- **A failed SD mount aborts the boot instead of degrading** (v1.3.0-RC.1 regression issue 1, in AstrOs.Server's local `.data/regression-1.3.0-RC.1/ISSUES.md`; Jeff, 2026-12-14: Backlog). Once, on 1.3.0-dev.201, the padawan's first boot after a USB-CDC reset failed to mount the SD (`sdmmc_io_reset: unexpected return: 0x102`). `ESP_ERROR_CHECK` in `init()` (`main.cpp`) aborted and rebooted, and the second boot mounted fine. A missing or failing card means a reboot loop rather than a board that boots without scripts and says why.
 - **The master logs a false ERROR for every SERVO_TEST it relays to a padawan** (v1.3.0-RC.1 regression issue 27, in AstrOs.Server's local `.data/regression-1.3.0-RC.1/ISSUES.md`; Jeff, 2026-12-14: Backlog).
   - Each relayed message logs `E AstrOs-esp32: Unknown/Invalid message type: 0`: 99 of 99 in a 5 s, 20 Hz drag, about 750 lines per 30 s. Servo tests on the master's own channels log none.
   - The padawan moves correctly, so it's noise only, but it buries real errors on the master's console.
