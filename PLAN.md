@@ -74,6 +74,11 @@ Goal (Jeff, 2026-10-30): `main.cpp` keeps `app_main`, `init` and one-line touchp
 
 ## Backlog (unscheduled candidates)
 
+- **The master logs a false ERROR for every SERVO_TEST it relays to a padawan** (v1.3.0-RC.1 regression issue 27, in AstrOs.Server's local `.data/regression-1.3.0-RC.1/ISSUES.md`; Jeff, 2026-12-14: Backlog).
+  - Each relayed message logs `E AstrOs-esp32: Unknown/Invalid message type: 0`: 99 of 99 in a 5 s, 20 Hz drag, about 750 lines per 30 s. Servo tests on the master's own channels log none.
+  - The padawan moves correctly, so it's noise only, but it buries real errors on the master's console.
+  - A type-0 (`UNKNOWN`) item reaches the interface-response switch's `default:` in `main.cpp`. The serial decoder maps the relay to `SEND_SERVO_TEST` correctly, so the stray item comes from elsewhere in the ESP-NOW round trip (not yet pinned).
+  - Same in v1.2.2.
 - Known-fragile catalog: `.docs/code-review/code-review.md` (P0–P3) — headline items also listed in CLAUDE.md "Known-fragile areas" (timer-callback leaks/stack pressure, `peers` vector mutex, `AnimationController` unlocked reads, `setKeyId` peer-index assumption, cross-core globals). Promote individually as tasks.
 - Queue consumers that fail to `free()` embedded pointers (same review catalog) — sweepable as one task or per-consumer.
 - Upgrade to espressif32 7.x / ESP-IDF 6.x deliberately: migrate both `sdkconfig.<env>` files (IDF 6.1 kconfgen crashes on the committed IDF-5-era files — the 2026-08-31 CI outage), then lift the `espressif32@6.13.0` pin in `platformio.ini`. Own task; touches both boards.
