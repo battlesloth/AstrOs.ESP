@@ -69,6 +69,7 @@ Goal (Jeff, 2026-10-30): `main.cpp` keeps `app_main`, `init` and one-line touchp
 - [x] **T-011** — Log per-command lines only in verbose bench builds (`.docs/tasks/completed/T-011-verbose-command-logs.md`) — done 2026-11-22 (merged PR #67; bench 2026-11-22)
 - [x] **T-012** — Send every queued frame per tick in the serial-channel tasks (`.docs/tasks/completed/T-012-serial-channel-drain.md`) — done 2026-11-25 (merged PR #68; bench 2026-11-23 → 2026-11-25)
 - [x] **T-015** — Ignore script commands on a disabled Maestro channel (`.docs/tasks/completed/T-015-disabled-maestro-channel.md`; Jeff, 2026-12-11: "disabled" means "never moves", from AstrOs.Server's 1.4.0 repair wizard) — done 2026-12-11 (merged PR #71; bench 2026-12-11, `maestro-servo-release.md` cases 24–29)
+- [ ] **T-016** — Wake the animation dispatch task on panic so the next script starts on time (`.docs/tasks/T-016-wake-dispatch-on-panic.md`; v1.3.0-RC.1 regression issue 4; Jeff, 2026-12-14: option A, ships in **1.3.1**, after v1.3.0). After a panic, a board in a long scripted delay, such as the server's whole-duration NONE placeholder, ignores the next run until that delay ends. The fix is an `ulTaskNotifyTake` wait that the panic call sites notify. Pre-existing (same loop in v1.2.2).
 - [ ] **v1.3.0 gate** — Release regression on an RC build (`.docs/qa/release-regression.md` § v1.3.0), after AstrOs.Server T-014 (Jeff, 2026-11-23)
 
 ## Backlog (unscheduled candidates)

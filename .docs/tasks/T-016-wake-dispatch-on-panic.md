@@ -1,0 +1,66 @@
+# T-016: Wake the animation dispatch task on panic so the next script starts on time
+
+<!-- File: .docs/tasks/T-016-wake-dispatch-on-panic.md. Branch: feature/T-016-wake-dispatch-on-panic.
+     PR title: "T-016: Wake the animation dispatch task on panic so the next script starts on time". -->
+
+## Context
+
+Found by the v1.3.0-RC.1 release regression on 2026-12-14 (AstrOs.Server's local `.data/regression-1.3.0-RC.1/ISSUES.md`, issue 4). Jeff chose option A the same day: make the dispatch task's wait interruptible. It ships after v1.3.0, in 1.3.1, so the v1.3.0 regression isn't re-run for a firmware change.
+
+- **Symptom.** Panic stops the motion. But a board that was in a long scripted delay ignores the next script until that delay would have ended, then plays late and out of sync with the other boards. Bench repro (`logs/c-case9.timeline` in that folder):
+  1. Run a 20 s body-only script (`RC reg spans body`). The padawan holds the server's whole-duration placeholder `0|20000|0;0|0|0`.
+  2. Panic at +3 s, then clear.
+  3. Run `RC reg spans core`. The padawan logs `Queueing` at 09:34:23.749 but `Loading script` only at 09:34:38.587, about 20 s later.
+- **Cause.** `animationDispatchTask` (`src/main.cpp`) ends every loop with `vTaskDelay(pdMS_TO_TICKS(nextDelayMs))`, where `nextDelayMs` is the scripted delay to the next command. `handlePanicStop` → `AnimationController::panicStop()` sets `scriptLoaded` false and clears the script queue. But the dispatch task stays asleep for the rest of that delay, and it was created without keeping its handle, so nothing can wake it. The next `queueScript` is only seen after the sleep.
+- **Why the delays get long.** AstrOs.Server sends a board with no events in a script one NONE event spanning the whole script (`script_converter.ts`, "so we don't load the next script until this one is done"). This is how boards stay in step across consecutive scripts, and it stays. After panicking a 600 s body-only script, the padawan would ignore runs for up to 10 minutes.
+- **Pre-existing.** The dispatch loop is the same in v1.2.2. The phase-c QA plan § 2 case 3 already states the stopping bound ("≤ 250 ms + the current scripted delay"). That bound is about stopping; this task is about the next run.
+
+## Contract (pinned — do not change)
+
+- Serial and ESP-NOW wire formats, including `PANIC_STOP` and its relay, and the server's NONE placeholder semantics: a board with no events still waits the script's whole duration during **normal** playback.
+- Normal script timing: each wait is relative to now, with no catch-up bursts. This is the `vTaskDelay` rationale in the loop's comment, and phase-c § 2 cases 1–2.
+- The panic ordering the dispatch loop documents: a random span's `fetchMs` is stamped before `getNextCommandPtr()`, and the fetch and `AnimationController::panicStop()` serialize on `animationMutex`.
+- `animationDispatchTask`'s stack, priority and core: 4096, priority 5, core 1.
+- `AnimationController`'s public API.
+
+## Task
+
+1. **Keep the task's handle.** Pass a `static TaskHandle_t` as the last argument of `animationDispatchTask`'s `xTaskCreatePinnedToCore`. If creation fails, log it, as the other tasks' creation checks do.
+2. **Make the wait interruptible.** Replace the loop's `vTaskDelay(pdMS_TO_TICKS(nextDelayMs))` with `ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(nextDelayMs))`. That is still a relative wait, and the comment changes to say why.
+3. **Wake on panic.** Right after **every** `AnimationCtrl.panicStop()` call, call `xTaskNotifyGive(dispatchTaskHandle)`, guarded for a null handle. Today there are two call sites:
+   - `handlePanicStop`, the serial path on the master and the ESP-NOW `PANIC_STOP` path on padawans;
+   - `animationQueueTask`'s `ANIMATION_COMMAND::PANIC_STOP` case. No producer was found for it on 2026-12-14, but it is live code.
+
+   A small `panicAndWakeDispatch()` helper keeps the two in step. The woken task sees `scriptIsLoaded()` false, goes idle (250 ms), and picks up the next queued script there.
+4. **Check the notification slot is free.** Nothing else may use the dispatch task's default notification index. Confirm this by grep, and say so in the PR.
+5. **QA plan.** In `.docs/qa/code-review-phase-c.md` § 2, add a case after case 3, "Next script after a panic". Run a 20 s single-board script, panic at +3 s, clear, and run a script on the other board. Expect the other board's `Loading script` within about 250 ms of its `Queueing` line. Also add the same check to `.docs/qa/release-regression.md` block C for future RCs.
+
+## Acceptance criteria
+
+- [ ] `pio run -e lolin_d32_pro` and `pio run -e metro_s3` both build, and `pio test -e test` is green. No native test can drive the FreeRTOS wait (a TDD exception: RTOS/hardware), so the bench criteria below carry the proof.
+- [ ] Bench, human-gated: the repro above loads the next script within about 250 ms of `Queueing`, on the padawan and on the master (swap the roles of the two scripts).
+- [ ] Bench: phase-c § 2 cases 1–5 still pass. Long delays fire on time, with no catch-up burst, and panic stops within the stated bound.
+- [ ] Bench: release-regression block C (panic) passes on the build.
+- [ ] No `Animation Dispatch Stack HWM` warning during the bench runs.
+
+## Out of scope
+
+- **The server's NONE placeholder**, which keeps boards in step.
+- **Waking the task on `queueScript`** while a script is loaded. A new script waits for the current one by design, and the idle case already wakes within 250 ms.
+- **Panic latency itself**, the ≤ 250 ms + delay bound for stopping. It's unchanged here, though it improves as a side effect: after this task the woken loop exits the delay at once.
+- **Other v1.3.0-RC.1 regression issues.** Each has its own decision in AstrOs.Server's `PLAN.md` § 1.3.0 RC.2 fixes and its Backlog.
+
+## Verification
+
+- `pio test -e test` green; `pio run -e lolin_d32_pro` and `pio run -e metro_s3` both build.
+- Bench, on the two-board rig with an AstrOs.Server build of the day:
+  1. Upload a 20 s body-only script and a short core-only script.
+  2. Run the body script, panic at +3 s, then Panic Clear.
+  3. Run the core script.
+  4. On the padawan console, `Loading script` follows `Queueing` within about 250 ms, not about 20 s.
+  5. Repeat with the roles swapped, so the master holds the long placeholder.
+  6. Then run phase-c § 2 cases 1–5 and release-regression block C.
+
+## Implementation checklist
+
+<!-- Added when work starts. -->
