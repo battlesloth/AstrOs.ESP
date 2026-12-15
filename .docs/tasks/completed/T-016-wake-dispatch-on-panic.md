@@ -1,6 +1,6 @@
 # T-016: Wake the animation dispatch task on panic so the next script starts on time
 
-<!-- File: .docs/tasks/T-016-wake-dispatch-on-panic.md. Branch: feature/T-016-wake-dispatch-on-panic.
+<!-- File: .docs/tasks/completed/T-016-wake-dispatch-on-panic.md (completed 2026-12-14; PR #73). Branch: feature/T-016-wake-dispatch-on-panic.
      PR title: "T-016: Wake the animation dispatch task on panic so the next script starts on time". -->
 
 ## Context
@@ -71,7 +71,7 @@ Found by the v1.3.0-RC.1 release regression on 2026-12-14 (AstrOs.Server's local
 - [x] `pio test -e test` green (664/664); both boards build; clang-format 18.1.8 clean on `src/main.cpp`
 - [x] Code review: one fresh-context final review, no Critical, one Important (fixed; Implementation notes)
 - [x] Bench (Jeff asked for it, 2026-12-14): the repro both ways round, phase-c § 2 cases 1–5 and 3a, release-regression block C, no `Animation Dispatch Stack HWM`. All pass (Bench, below)
-- [ ] Merge PR #73, after `release/rel_1.3` is cut (T-016 ships in 1.3.1)
+- [x] PR #73 merged into `develop` 2026-12-14 (`739fa1f`), before `release/rel_1.3` was cut. To keep T-016 out of v1.3.0, cut `release/rel_1.3` from `main` (RC.1's code), not after a `develop` → `main` merge. T-016 then reaches 1.3.1 by a cherry-pick of `c784c68` onto `release/rel_1.3`
 
 ## Implementation notes (2026-12-14)
 
