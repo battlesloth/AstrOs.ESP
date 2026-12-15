@@ -110,7 +110,7 @@ Goal (Jeff, 2026-10-30): `main.cpp` keeps `app_main`, `init` and one-line touchp
   - When that lands, fix the "drain about one message per 10 ms tick" comment at `lib_native/AstrOsRandomEffects/include/RandomSpanAdmission.hpp:133` and re-measure QA case 11's bounds.
   - Found 2026-11-22 (T-009 bench).
 - **Same-time commands shift the rest of the script.**
-  - The dispatch loop sleeps `max(delay, MIN_WAKE_MS = 10)` measured from when the previous command finished (`vTaskDelay`, `src/main.cpp` ~line 854; the relative timing is deliberate there). So N commands at one time push everything after them back by at least 10·N ms plus their processing: +290 ms after five span starts with a busy console (QA case 11). The offset is fixed and doesn't grow.
+  - The dispatch loop sleeps `max(delay, MIN_WAKE_MS = 10)` measured from when the previous command finished (a relative wait at the end of `animationDispatchTask`, `src/main.cpp`; the relative timing is deliberate there). So N commands at one time push everything after them back by at least 10·N ms plus their processing: +290 ms after five span starts with a busy console (QA case 11). The offset is fixed and doesn't grow.
   - Fixing it needs absolute scheduling from the script start, without catch-up bursts. That is a design decision.
   - Pre-existing; found 2026-11-22 (T-009 bench).
 - **The master heap loses 16 B per script run.**

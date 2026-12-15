@@ -63,4 +63,26 @@ Found by the v1.3.0-RC.1 release regression on 2026-12-14 (AstrOs.Server's local
 
 ## Implementation checklist
 
-<!-- Added when work starts. -->
+- [x] Handle kept: `animationDispatchTaskHandle`, a `static std::atomic<TaskHandle_t>` stored after a `pdPASS`-checked create that logs and aborts on failure, like `random_effects_task` and the OTA tasks
+- [x] `ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(nextDelayMs))` replaces the loop's `vTaskDelay`; the comment says why it's still a relative wait and what ends it early
+- [x] `panicAndWakeDispatch()` at both `AnimationCtrl.panicStop()` call sites (`handlePanicStop`, `animationQueueTask`'s `PANIC_STOP`); `git grep "panicStop()"` finds no other caller
+- [x] Notification slot free (below)
+- [x] QA: `code-review-phase-c.md` § 2 case 3a; `release-regression.md` block C step 4, from 1.3.1; the `vTaskDelay` wording in phase-c § 2, random-span case 11's note and the `PLAN.md` Backlog item now says "relative wait"
+- [x] `pio test -e test` green (664/664); both boards build; clang-format 18.1.8 clean on `src/main.cpp`
+- [ ] Code review
+- [ ] Bench (human-gated): the repro both ways round, phase-c § 2 cases 1–5 and 3a, release-regression block C, no `Animation Dispatch Stack HWM`
+
+## Implementation notes (2026-12-14)
+
+- **Notification slot (Task step 4).** `CONFIG_FREERTOS_TASK_NOTIFICATION_ARRAY_ENTRIES=1` on both boards, so index 0 is the only slot.
+  - Nothing in `src/`, `lib/` or `lib_native/` uses task notifications. `components/mdns` notifies only `mdns_hostname_set`'s caller and its own task.
+  - In ESP-IDF 5.5, the notification waits are inside their own tasks (`esp_ipc`'s `ipc_task`, the `esp_timer` task, pthread workers), or in APIs the dispatch path never calls (`pthread_join`, the console REPL, Ethernet, USB host, ping).
+  - Nothing else holds the dispatch task's handle, so only a panic notifies it.
+- **Ruling: the handle is atomic, stored from a local after the create check,** rather than a plain static passed straight to `xTaskCreatePinnedToCore` (Task step 1).
+  - Why: `animationQueueTask`, one of the two panic callers, is created before the dispatch task. `main.cpp`'s cross-task globals are atomics (`isMasterNode`), and CLAUDE.md lists unsynchronised ones as fragile.
+  - Cost if wrong: none in function. A panic in the instant between the create and the store skips the wake, which is the old behavior.
+- **Ruling: a failed create aborts after logging,** as the checked creates do (CLAUDE.md recipe step 5). Cost if wrong: a board out of memory at boot reboots, instead of running with no script playback.
+- **Ruling: the new phase-c case is 3a**, not an inserted case 4, so "phase-c § 2 cases 1–5" (above) and the RC.1 record's §2.1–§2.6 stay valid.
+- **Ruling: release-regression block C step 4 starts at 1.3.1.** Block C repeats on every RC, and v1.3.0's RC.2 re-run, which has no T-016, would fail it.
+- **Edge, unchanged in kind:** if `panicStop()`'s 5 s `animationMutex` take times out, the script queue isn't cleared (its ERROR says so). The woken task then loads the next queued script at once, where before it did so when the current delay ended. A fix needs `panicStop()` to report the timeout, and the Contract pins `AnimationController`'s API.
+
