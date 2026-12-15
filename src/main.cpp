@@ -118,6 +118,11 @@ static std::atomic<uint32_t> dispatchMallocFailureCount{0};
 #define SERIAL_CHANNEL_QUEUE_LENGTH 10
 #define SERIAL_HOLD_MS 30 // after a SERIAL_MSG_BYTES_THEN_HOLD message
 
+// Set in app_main once animation_dispatch_task exists; read by
+// panicAndWakeDispatch() on other tasks, so atomic like the other cross-task
+// state here.
+static std::atomic<TaskHandle_t> animationDispatchTaskHandle{nullptr};
+
 /**********************************
  * Reset Button
  **********************************/
@@ -202,6 +207,7 @@ static void handleSaveScript(astros_interface_response_t msg);
 static void handleRunSctipt(astros_interface_response_t msg);
 static void handleRunCommand(astros_interface_response_t msg);
 static void handlePanicStop(astros_interface_response_t msg);
+static void panicAndWakeDispatch();
 static void handleFormatSD(std::string id);
 static void handleServoTest(astros_interface_response_t msg);
 
@@ -222,7 +228,14 @@ void app_main()
     xTaskCreatePinnedToCore(&buttonListenerTask, "button_listener_task", 4096, (void *)serviceQueue, 5, NULL, 1);
     xTaskCreatePinnedToCore(&serviceQueueTask, "service_queue_task", 4096, (void *)serviceQueue, 6, NULL, 1);
     xTaskCreatePinnedToCore(&animationQueueTask, "animation_queue_task", 4096, (void *)animationQueue, 7, NULL, 1);
-    xTaskCreatePinnedToCore(&animationDispatchTask, "animation_dispatch_task", 4096, NULL, 5, NULL, 1);
+    TaskHandle_t dispatchTask = nullptr;
+    if (xTaskCreatePinnedToCore(&animationDispatchTask, "animation_dispatch_task", 4096, NULL, 5, &dispatchTask, 1) !=
+        pdPASS)
+    {
+        ESP_LOGE(TAG, "Failed to create animation_dispatch_task — aborting init");
+        abort();
+    }
+    animationDispatchTaskHandle.store(dispatchTask);
     xTaskCreatePinnedToCore(&interfaceResponseQueueTask, "interface_queue_task", 6144, (void *)interfaceResponseQueue,
                             10, NULL, 1);
     xTaskCreatePinnedToCore(&serialCh1QueueTask, "serial_ch1_queue_task", 4096, (void *)serialCh1Queue, 9, NULL, 1);
@@ -855,11 +868,19 @@ void animationDispatchTask(void *arg)
             nextDelayMs = IDLE_WAKE_MS;
         }
 
-        // vTaskDelay (not vTaskDelayUntil): script delays are data-driven and
-        // variable. The pre-refactor esp_timer_start_once(delay * 1000) scheduled
-        // each re-arm relative to now; vTaskDelay preserves that contract, while
-        // vTaskDelayUntil would produce catch-up bursts after long scripted waits.
-        vTaskDelay(pdMS_TO_TICKS(nextDelayMs));
+        // A wait relative to now (not vTaskDelayUntil): script delays are
+        // data-driven and variable. The pre-refactor esp_timer_start_once(delay *
+        // 1000) scheduled each re-arm relative to now, while vTaskDelayUntil would
+        // produce catch-up bursts after long scripted waits.
+        //
+        // A notification wait rather than vTaskDelay, so a panic can end it:
+        // panicAndWakeDispatch() is the only notifier. The next pass finds no
+        // script loaded and idles, so a script queued after the panic starts
+        // within IDLE_WAKE_MS, not after the rest of the panicked script's delay
+        // (up to its whole length, for the server's whole-script NONE
+        // placeholder). pdTRUE clears the count: a notification given while
+        // this task was busy ends its next wait at once, and never a later one.
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(nextDelayMs));
     }
 }
 
@@ -1338,7 +1359,7 @@ void animationQueueTask(void *arg)
             switch (msg.cmd)
             {
             case ANIMATION_COMMAND::PANIC_STOP:
-                AnimationCtrl.panicStop();
+                panicAndWakeDispatch();
                 break;
             case ANIMATION_COMMAND::RUN_ANIMATION:
                 AnimationCtrl.queueScript(std::string(msg.data));
@@ -2198,10 +2219,23 @@ static void handleRunCommand(astros_interface_response_t msg)
     AnimationCtrl.queueCommand(msg.message);
 }
 
+// Every AnimationCtrl.panicStop() goes through here. The wake ends the dispatch
+// task's scripted wait, so it doesn't sleep through the next script.
+static void panicAndWakeDispatch()
+{
+    AnimationCtrl.panicStop();
+
+    TaskHandle_t dispatchTask = animationDispatchTaskHandle.load();
+    if (dispatchTask != nullptr)
+    {
+        xTaskNotifyGive(dispatchTask);
+    }
+}
+
 static void handlePanicStop(astros_interface_response_t msg)
 {
     // 1. Stop dispatching: no further script events reach the servo queue.
-    AnimationCtrl.panicStop();
+    panicAndWakeDispatch();
 
     // 1b. Stop every random span (T-009) before the drain below, so no random
     //     move can be enqueued after it: the random task posts changes only

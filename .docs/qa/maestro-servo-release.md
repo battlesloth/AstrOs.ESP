@@ -315,6 +315,7 @@ speed 5 → 26.25 s (26.4 s), speed 5 / accel 1 → 26.89 s (26.84 s) — pass.
 
 22. **A bad release field keeps the channel** (T-010)
    - Hand-edit a channel entry's 8th field on the SD card to `abc` (or `999`), then reboot. (Not `RELOAD_CONFIG`: the only path that sends it, a config deploy, rewrites the SD file first.)
+   - Or, without pulling the card: `UPDATE maestro_channels SET release_ms = 999 WHERE id = '<channel id>'`, then sync. AstrOs.Server checks `release_ms` when it saves a channel, not when it sends one, so the deploy writes `…:999` to the SD file. The reload after the sync logs the warning, and so does every boot after it. Reset the channel to 5000 and sync afterwards.
    - Expected: one warning on its own line, `W (<ms>) AstrOsFileUtils: Maestro channels with an invalid release time (accepted 1000-120000 ms), using 5000 ms: ch <id> 'abc'`. The `W (…) AstrOsFileUtils:` prefix and the line break are the logger-adapter fix. Several bad channels share that one line (up to four listed, then `(+N more)`). The channel stays enabled and releases at 5 s.
    - An entry with more than 8 fields keeps its channel, with the extras ignored and one `Maestro channel entries with more than 8 fields (extra fields ignored): N` warning.
 
@@ -329,7 +330,7 @@ speed 5 → 26.25 s (26.4 s), speed 5 / accel 1 → 26.89 s (26.84 s) — pass.
 
 **Preconditions:**
 - **The output** below is a Maestro channel set to Output on the Modules page, with an LED or relay on it. It is not an ESP GPIO channel: the server refuses a disabled ESP GPIO channel's events (AstrOs.Server T-026). Its `0x<mask>` is `1 << <channel number>` in six upper-case hex digits: on ch0 it is `0x000001`, on ch7 `0x000080`.
-- Three scripts, built and saved in the scripter, then **uploaded while every channel is enabled**. Scripts stay on the SD card through a config sync, so each case disables channels after the upload and never re-uploads. In this order the cases also run against an AstrOs.Server that refuses uploads with point events on a disabled Maestro channel (its 1.4.0).
+- Three scripts, built and saved in the scripter, then **uploaded while every channel is enabled**. Scripts stay on the SD card through a config sync, so each case disables channels after the upload and never re-uploads. In this order the cases also run against an AstrOs.Server that refuses uploads with point events on a disabled Maestro channel (its 1.3.0, since the repair wizard moved there: Jeff, 2026-12-14).
   - **T-015 QA**: Right Pan (ch1) and Left Pan (ch4) to 0 % at 1 s and 100 % at 3 s; Right Tilt (ch2) and Left Tilt (ch3) to 0 % (up) at 1 s and back to level at 3 s (87 % and 84 % on the bench heads; never toward a tilt's max, which is down); the output High at 2 s and Low at 4 s.
   - **T-015 QA output High**: the output High at 1 s, and nothing after it.
   - **T-015 QA output Low**: the output Low at 1 s, and nothing after it.

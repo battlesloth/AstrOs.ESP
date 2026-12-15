@@ -1,6 +1,6 @@
 # T-010: Release each Maestro servo channel on its own minimum time
 
-<!-- File: .docs/tasks/T-010-per-channel-release.md. Branch: feature/T-010-per-channel-release. PR title: "T-010: Release each Maestro servo channel on its own minimum time". -->
+<!-- File: .docs/tasks/completed/T-010-per-channel-release.md (completed 2026-12-14; PR #66). Branch: feature/T-010-per-channel-release. PR title: "T-010: Release each Maestro servo channel on its own minimum time". -->
 
 ## Context
 
@@ -72,7 +72,7 @@
 - [x] Mutation checks: dropping the 7-field default makes a test fail, and so does using the floor as a cap (`min`).
 - [x] A default-constructed `servo_channel` and `MaestroModule::channels` read 5000; covered natively where possible.
 - [x] `pio test -e test` green; `pio run -e lolin_d32_pro` and `pio run -e metro_s3` build.
-- [ ] Bench (human-gated, joint with AstrOs.Server T-014): the new `maestro-servo-release.md` cases pass, including case 23 (amendment).
+- [x] Bench (human-gated, joint with AstrOs.Server T-014): the new `maestro-servo-release.md` cases pass, including case 23 (amendment). Cases 17–21 and 23 passed in the v1.3.0-RC.1 release regression (2026-12-14). Case 22 didn't run, and it moves to the RC.2 human walk as a regression check (Jeff, 2026-12-14). See Bench below.
 
 ## Out of scope
 
@@ -101,7 +101,7 @@
 - [x] QA plan `maestro-servo-release.md` cases 17–22; code review (see Review notes)
 - [x] PR #66 review fix: the reload release moved into `CheckServos` via the pure `StepReloadRelease` (`astros_servo_utils_tests.cpp`, RED → GREEN; mutations caught: clearing a bit before its outcome, no loading gate, no filter); QA case 23 and the panic / script edge cases; 630/630; both boards build
 - [x] PR #66 second review fix: `loading` is `std::atomic<bool>`; the reload release counts a channel as re-armed only when `isServo && on` (RED → GREEN; four filter mutations caught); 631/631; both boards build
-- [ ] Bench (joint with AstrOs.Server T-014, human-gated)
+- [x] Bench (joint with AstrOs.Server T-014, human-gated): the v1.3.0-RC.1 release regression, 2026-12-14; case 22 to the RC.2 human walk (Jeff)
 
 ## Review notes (2026-11-22)
 
@@ -187,3 +187,20 @@ Two findings on the first round's fix (32f0bd5), both verified against the code 
   - The fix: re-armed means `isServo && on` (`ChannelsToReleaseAfterReload`). An enabled digital channel is still exempt, and a disabled servo a command re-armed still releases on its own deadline.
   - Limit: a command that arrives after the off still drives a disabled digital channel until something else changes it. The command paths have never checked `enabled`. Backlog. (Since T-015, `QueueCommand` ignores a disabled channel, so only the `SERVO_TEST` slider can still drive one.)
 - **Backlog** (pre-existing, found while checking the second finding): the missing `enabled` check above (closed for script commands by T-015), and a module removed from the config is destroyed without offs (deleting and re-adding one does this: the server's `idx` is autoincrement, so it comes back as a new module).
+
+## Bench (2026-12-14, v1.3.0-RC.1 release regression)
+
+Run on the published `v1.3.0-RC.1` (and a verbose build of that tag), with AstrOs.Server's RC container `1.3.0-dev.1` (T-014 in it). Record: AstrOs.Server `.data/regression-1.3.0-RC.1/PROGRESS.md` (local), blocks A and D; logs `v2.*` and `d-*.timeline` there.
+
+- **17 PASS:** the RX line ends ch1's entry `:15000`; `Maestro module 1 release times: ch1 15000 ms; others 5000 ms`; the off 14880 ms after `Queueing servo command`.
+- **18 PASS:** ch6 at the default released 5010 ms after its move.
+- **19 PASS:** ch1 at 10000, a speed-5 move: off at 26390 ms (model 26400). The model wins over the setting.
+- **20 PASS** (step A.4): RC.1 over OTA onto v1.2.2's 7-field SD files, no sync: `release times: all 5000 ms (default)`, the offs 5.02 s after `Homing Servos`.
+- **21 PASS:** the padawan (log-only Maestro, module 26) logs `ch1 15000 ms` and releases 14950 ms after the move.
+- **23 PASS:** `CheckServos: module 1 sent offs to channels 0x000002 left energized by a reload` 0.15 s after homing; the Maestro's target went to 0.
+- **22 NOT RUN:** its procedure hand-edits the SD card, so it went on the human list. **Ruling (Jeff, 2026-12-14): close T-010 now; case 22 runs in the RC.2 human walk as a regression check.**
+  - Why: the parse rules and the exact warning texts are pinned by native tests. What stays unseen on target is only the logger adapter's formatting (the `W (…) AstrOsFileUtils:` prefix and the line break from the first review's fix).
+  - Cost if wrong: a warning glued onto the next console line, cosmetic. `parseServoConfig` is the adapter's only caller.
+  - Case 22 now also gives a route without the card: `release_ms = 999` by SQL, then sync. The server checks the value when it saves, not when it sends (`message_generator.ts`), so the deploy writes `…:999` to the SD file.
+- **Earlier:** the joint bench with AstrOs.Server T-014 (2026-11-30, on `1.3.0-dev` builds, timed from slider drags: case 17's note), and AstrOs.Server T-015's QA walk (2026-12-01), ran on this firmware.
+- **Not covered:** linear actuators, T-010's reason for existing (release record "Not covered").

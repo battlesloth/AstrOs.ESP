@@ -56,6 +56,7 @@ The order matters: A needs boards still on the previous release, and F leaves a 
 1. `maestro-servo-release.md` cases 7, 7a, 7b and 7d on the RC build.
 2. `random-span-events.md` cases 6 and 9 on the RC build. The per-command checks don't apply there: go by the `Panic:` lines and the hardware.
 3. Case 7c and, if random spans are in the release, 6 and 9 again on the verbose build, with the per-command checks.
+4. From 1.3.0-RC.2 (T-016): `code-review-phase-c.md` § 2 case 3a, both ways round, on the RC build. **Pass:** the next script loads within about 250 ms of `Queueing`. v1.3.0-RC.1 and earlier wait out the panicked script's remaining delay (v1.3.0-RC.1 regression issue 4), so skip this step there.
 
 ### D. Changed areas
 
@@ -91,9 +92,9 @@ Cases from the table above. Use the RC build unless a case reads a per-command l
 
 **Since v1.2.2:** T-007–T-009 (random spans), T-010 (per-channel release), T-011 (verbose logs), T-012 (serial-channel drain), T-013 (a random min move up to the whole range), T-014 (a random speed range), T-015 (scripts never move a disabled Maestro channel; homing doesn't pulse a Default High output).
 
-**Unchanged since v1.2.2** (as of 801adfb; re-check at the RC): `AstrOsEspNow*`, `Ota*`, `AstrOsMessaging`, `AstrOsSerialProtocol`, `AnimationController`, `AstrOsAnimationEngine`, `I2cMaster`, `Pca9685`, `AstrOsDisplay`, `sdkconfig`, `platformio.ini`, partitions. So the full OTA and ESP-NOW plans are not re-run: blocks A and B cover them.
+**Unchanged since v1.2.2** (re-checked at v1.3.0-RC.1, 2026-12-14): `AstrOsEspNow*`, `Ota*`, `AstrOsMessaging`, `AstrOsSerialProtocol`, `AnimationController`, `AstrOsAnimationEngine`, `I2cMaster`, `Pca9685`, `AstrOsDisplay`, `sdkconfig`, `platformio.ini`, partitions. So the full OTA and ESP-NOW plans are not re-run: blocks A and B cover them.
 
-**Server:** AstrOs.Server with T-014, which cases 17–19, 21 and 23 and steps A.2 and F.2 need, T-027, which random spans case 12 needs, and T-032, which every Maestro random-spans case needs on this firmware and case 13 tests. Re-upload every script after flashing: this firmware (ESP T-014) refuses the old 13-field type 6. Maestro cases 24–29 upload their scripts while every channel is enabled, so they run against any server, including AstrOs.Server 1.4.0, which refuses an upload with point events on a disabled Maestro channel.
+**Server:** AstrOs.Server with T-014, which cases 17–19, 21 and 23 and steps A.2 and F.2 need, T-027, which random spans case 12 needs, and T-032, which every Maestro random-spans case needs on this firmware and case 13 tests. Re-upload every script after flashing: this firmware (ESP T-014) refuses the old 13-field type 6. Maestro cases 24–29 upload their scripts while every channel is enabled, so they run against any server, including AstrOs.Server 1.3.0 (`develop` since 2026-12-14), which refuses an upload with point events on a disabled Maestro channel.
 
 | Block | Cases | Build | Result |
 |---|---|---|---|
@@ -107,7 +108,7 @@ Cases from the table above. Use the RC build unless a case reads a per-command l
 | E | Overnight soak | RC | |
 | F | Rollback to v1.2.2 | RC → v1.2.2 → RC | |
 
-Maestro 17–23 are T-010's joint bench with AstrOs.Server T-014: passing them here closes T-010. Random spans 12 is T-013's bench with AstrOs.Server T-027. It passed during T-027's QA walk (2026-12-07, Jeff), which closed T-013; here it is a regression check. Random spans 13 is T-014's bench with AstrOs.Server T-032. It passed during T-032's QA walk (2026-12-10, Jeff), which closed T-014; here it is a regression check. Case 5b is retired (T-014). Maestro 24–29 are T-015's bench. They passed before it merged (2026-12-11, Jeff), which closed T-015; here they are a regression check.
+Maestro 17–23 are T-010's joint bench with AstrOs.Server T-014. Cases 17–21 and 23 passed on RC.1 (2026-12-14), which closed T-010. Case 22 didn't run on RC.1 (it was on the human list), so the RC.2 human walk runs it as a regression check (Jeff, 2026-12-14). Random spans 12 is T-013's bench with AstrOs.Server T-027. It passed during T-027's QA walk (2026-12-07, Jeff), which closed T-013; here it is a regression check. Random spans 13 is T-014's bench with AstrOs.Server T-032. It passed during T-032's QA walk (2026-12-10, Jeff), which closed T-014; here it is a regression check. Case 5b is retired (T-014). Maestro 24–29 are T-015's bench. They passed before it merged (2026-12-11, Jeff), which closed T-015; here they are a regression check.
 
 **Not covered** (Jeff, 2026-11-23: none of this hardware is available). The release notes must say so:
 - **`lolin_d32_pro`:** builds and ships, but isn't run on hardware.

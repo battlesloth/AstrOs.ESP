@@ -4,7 +4,7 @@ Verifies that extracting the nine single-record ESP-NOW handlers into `lib_nativ
 
 ## Preconditions
 
-- Two metro_s3 boards flashed with the current branch (`feature/espnow-handlers-extraction`). One configured as master, one as padawan. Master connected via USB to the AstrOs.Server host running the web UI.
+- Two metro_s3 boards flashed with the firmware under test (a branch build, or a release candidate in a release regression). One configured as master, one as padawan. Master connected via USB to the AstrOs.Server host running the web UI.
 - Register the padawan with the master (send REGISTRATION_SYNC from the UI until both nodes' OLEDs show the peer in their list). This exercises the still-adapter-resident registration path and confirms Phase 2-deferred types are unaffected.
 
 ## Test cases
@@ -20,7 +20,7 @@ Verifies that extracting the nine single-record ESP-NOW handlers into `lib_nativ
 
 3. **Run script → padawan**
    - Action: trigger the deployed script from the UI.
-   - Expected: padawan executes the animation; master receives `SCRIPT_RUN_ACK` which is forwarded to the interface queue with `responseType=SCRIPT_RUN_ACK` (visible in the web UI as success).
+   - Expected: the padawan runs the animation. The master receives `SCRIPT_RUN_ACK` and forwards it to the server, which only clears its run tracker, so no timeout ERROR appears in the API log 5 s later. The web UI shows no per-run confirmation: the server sends no WS frame for a run ack (v1.3.0-RC.1 regression; AstrOs.Server `serial_message_service.ts`).
 
 4. **Panic stop → padawan**
    - Action: hit the UI's panic-stop button while a script is playing.
@@ -28,7 +28,7 @@ Verifies that extracting the nine single-record ESP-NOW handlers into `lib_nativ
 
 5. **Format SD → padawan**
    - Action: trigger a format-SD from the UI.
-   - Expected: padawan formats its SD partition, OLED shows "SD formatted", master receives `FORMAT_SD_ACK`.
+   - Expected: the padawan formats its SD partition (about 26 s) and logs `Successfully formatted the SD card`, and its OLED shows "SD formatted". It also logs `E StorageManager: File does not exist: /sdcard/config.txt` as formatting starts, which is benign. `FORMAT_SD_ACK` reaches the server, but it is visible at release log levels on neither side: the master doesn't log relayed acks at INFO, and the server deliberately takes no action on it (AstrOs.Server `serial_worker_response.ts`, `NoOpSerialResponse`). The UI gives no completion signal, which is in the AstrOs.Server Backlog (v1.3.0-RC.1 regression).
 
 6. **Servo test (slider burst) → padawan**
    - Action: drag a slider in the UI for ~5 seconds so many SERVO_TEST packets flood the mesh.
