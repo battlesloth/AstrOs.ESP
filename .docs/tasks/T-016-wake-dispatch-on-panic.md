@@ -37,11 +37,11 @@ Found by the v1.3.0-RC.1 release regression on 2026-12-14 (AstrOs.Server's local
 
 ## Acceptance criteria
 
-- [ ] `pio run -e lolin_d32_pro` and `pio run -e metro_s3` both build, and `pio test -e test` is green. No native test can drive the FreeRTOS wait (a TDD exception: RTOS/hardware), so the bench criteria below carry the proof.
-- [ ] Bench, human-gated: the repro above loads the next script within about 250 ms of `Queueing`, on the padawan and on the master (swap the roles of the two scripts).
-- [ ] Bench: phase-c § 2 cases 1–5 still pass. Long delays fire on time, with no catch-up burst, and panic stops within the stated bound.
-- [ ] Bench: release-regression block C (panic) passes on the build.
-- [ ] No `Animation Dispatch Stack HWM` warning during the bench runs.
+- [x] `pio run -e lolin_d32_pro` and `pio run -e metro_s3` both build, and `pio test -e test` is green. No native test can drive the FreeRTOS wait (a TDD exception: RTOS/hardware), so the bench criteria below carry the proof.
+- [x] Bench, human-gated: the repro above loads the next script within about 250 ms of `Queueing`, on the padawan and on the master (swap the roles of the two scripts). 120 ms on the padawan and 100 ms on the master (Bench, below).
+- [x] Bench: phase-c § 2 cases 1–5 still pass. Long delays fire on time, with no catch-up burst, and panic stops within the stated bound.
+- [x] Bench: release-regression block C (panic) passes on the build.
+- [x] No `Animation Dispatch Stack HWM` warning during the bench runs.
 
 ## Out of scope
 
@@ -70,7 +70,8 @@ Found by the v1.3.0-RC.1 release regression on 2026-12-14 (AstrOs.Server's local
 - [x] QA: `code-review-phase-c.md` § 2 case 3a; `release-regression.md` block C step 4, from 1.3.1; the `vTaskDelay` wording in phase-c § 2, random-span case 11's note and the `PLAN.md` Backlog item now says "relative wait"
 - [x] `pio test -e test` green (664/664); both boards build; clang-format 18.1.8 clean on `src/main.cpp`
 - [x] Code review: one fresh-context final review, no Critical, one Important (fixed; Implementation notes)
-- [ ] Bench (human-gated): the repro both ways round, phase-c § 2 cases 1–5 and 3a, release-regression block C, no `Animation Dispatch Stack HWM`
+- [x] Bench (Jeff asked for it, 2026-12-14): the repro both ways round, phase-c § 2 cases 1–5 and 3a, release-regression block C, no `Animation Dispatch Stack HWM`. All pass (Bench, below)
+- [ ] Merge PR #73, after `release/rel_1.3` is cut (T-016 ships in 1.3.1)
 
 ## Implementation notes (2026-12-14)
 
@@ -93,3 +94,49 @@ Found by the v1.3.0-RC.1 release regression on 2026-12-14 (AstrOs.Server's local
   - Deferred minors are in the PR body: the Context's "about 20 s later" (the repro is 14.8 s), and `handlePanicStop`'s step-1 comment, which doesn't mention the wake.
 - **Edge, unchanged in kind:** if `panicStop()`'s 5 s `animationMutex` take times out, the script queue isn't cleared (its ERROR says so). The woken task then loads the next queued script at once, where before it did so when the current delay ended. A fix needs `panicStop()` to report the timeout, and the Contract pins `AnimationController`'s API.
 
+## Bench (2026-12-14)
+
+Run by Claude at Jeff's request ("flash the controllers and run the qa"), driven like the v1.3.0-RC.1 regression's automated phase and with its tools.
+- **Rig:** the two-board rig (master `…32:EC`, padawan `…1D:78`, both `metro_s3`) and AstrOs.Server's RC container `astros-rc` (`1.3.0-dev.1`).
+- **Builds:** `08257b8` (`1.3.0-dev.210`), a normal build and a verbose (`ASTROS_VERBOSE_COMMANDS`) build, each written as app@0x10000 with blank otadata.
+- **Afterwards:** both boards went back to `v1.3.0-RC.1` (`1f39ea8`), and the bench was handed back to AstrOs.Server's T-043 session.
+- **Record:** in AstrOs.Server `.data/regression-1.3.0-RC.1/` (local): the drivers in `t016/`, the images in `fw/t016/`, and the timelines in `logs/t016-*.timeline`, read against `logs/master.log` and `padawan.log`.
+
+**Normal build:**
+- **Case 3a / block C step 4: pass.** Run A (body only, 20 s), panic at +3 s, clear, run B (core only, 20 s); then the other way round. `Queueing` → `Loading script`, by the boards' own clocks:
+
+  | Run | Board that held the placeholder | Other board |
+  |---|---|---|
+  | A → panic → B | padawan: 120 ms | master: 90 ms |
+  | B → panic → A | master: 100 ms | padawan: 120 ms |
+
+  The two boards loaded within about 20 ms of each other. On RC.1 the same step took 14.8 s.
+- **Block C, Maestro: all pass.**
+  - 7: `dropped 0`, then `module 1 complete, 7 off(s) queued, 0 failed`; targets 0 and no `Turning off` until the recovery run.
+  - 7a: the padawan logs `module 26 complete, 3 off(s) queued, 0 failed`.
+  - 7b: relay ch0 held at target 10000.
+  - 7d: the recovery run re-energized the servos, and they released 26.47 s after `Loading script`.
+  - Run twice. The first run (21:25:44–21:26:23) reached AstrOs.Server T-043's QA container: same image and API, swapped onto the bench's ports for about two minutes. The re-run went through `astros-rc` and matched it.
+- **Block C, random spans 6 and 9: pass.**
+  - The master stops its 2 spans before the servo drain and the offs. Maestro ch1 goes to 0 and stays there.
+  - The padawan stops its own 2 spans; the master logs `stopped 0`.
+  - In the run-and-panic burst, both arrive in one serial read, and the panic lands 30 ms after `Queueing`, before the load. The plan predicts this.
+
+**Verbose build:**
+- **Phase-c § 2: all pass.**
+  - 2.1: deltas 200–210 ms (mean 200.3), drift 10 ms over 30 steps.
+  - 2.2: 0 / 5000 / 5100 / … / 5400 ms, with no catch-up burst. The notification wait is still a relative delay.
+  - 2.3: no `command val` or `Queueing servo` after `Panicing!`.
+  - 2.4: each script plays both its commands. C, queued while A was mid-wait, loaded only after A's last command, so queueing doesn't wake the wait.
+  - 2.5: after 2 min idle, `Loading script` comes 170 ms after `Queueing`.
+- **Spans 6 and 9, per-command checks: pass.** No span servo command and no GPIO send after the panic, on either board.
+- **Maestro 7c: pass.** At 1.25 s the panic landed mid-burst:
+  - Four servos were set, then `dropped 0`, the 7 offs, and one `Setting servo 2` after them. That's the plan's "at most one".
+  - The next run's panic released servo 2. Every servo read target 0 at the end.
+  - At 1.40 s and 1.55 s the panic came after the burst.
+  - Not a T-016 effect: servo 2's command was fetched before the panic, and the panic's task preempted the dispatch task between the fetch and the send. That's T-004's accepted window; a woken pass finds the events cleared and fetches nothing.
+  - Plan wording, for later: this late command reached `servoQueueTask` before the second drain could catch it. The plan names only the "already dequeued" path for the one allowed `Setting` line.
+
+**Whole session:**
+- **No problems logged:** no `Stack HWM` warning, no task watchdog, no Guru Meditation, no queue failure.
+- **Issue 1 on every USB reset:** the padawan's first boot after each USB reset aborted in `ESP_ERROR_CHECK` on the SD mount (`sdmmc_io_reset: unexpected return: 0x102`), and its second boot came up. That's RC.1 regression issue 1 (Backlog), as on RC.1.
