@@ -67,11 +67,11 @@ Found by the v1.3.0-RC.1 release regression on 2026-12-14 (AstrOs.Server's local
 - [x] `ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(nextDelayMs))` replaces the loop's `vTaskDelay`; the comment says why it's still a relative wait and what ends it early
 - [x] `panicAndWakeDispatch()` at both `AnimationCtrl.panicStop()` call sites (`handlePanicStop`, `animationQueueTask`'s `PANIC_STOP`); `git grep "panicStop()"` finds no other caller
 - [x] Notification slot free (below)
-- [x] QA: `code-review-phase-c.md` § 2 case 3a; `release-regression.md` block C step 4, from 1.3.1; the `vTaskDelay` wording in phase-c § 2, random-span case 11's note and the `PLAN.md` Backlog item now says "relative wait"
+- [x] QA: `code-review-phase-c.md` § 2 case 3a; `release-regression.md` block C step 4, from 1.3.1 (from 1.3.0-RC.2 since Jeff's 2026-12-15 call, below); the `vTaskDelay` wording in phase-c § 2, random-span case 11's note and the `PLAN.md` Backlog item now says "relative wait"
 - [x] `pio test -e test` green (664/664); both boards build; clang-format 18.1.8 clean on `src/main.cpp`
 - [x] Code review: one fresh-context final review, no Critical, one Important (fixed; Implementation notes)
 - [x] Bench (Jeff asked for it, 2026-12-14): the repro both ways round, phase-c § 2 cases 1–5 and 3a, release-regression block C, no `Animation Dispatch Stack HWM`. All pass (Bench, below)
-- [x] PR #73 merged into `develop` 2026-12-14 (`739fa1f`), before `release/rel_1.3` was cut. To keep T-016 out of v1.3.0, cut `release/rel_1.3` from `main` (RC.1's code), not after a `develop` → `main` merge. T-016 then reaches 1.3.1 by a cherry-pick of `c784c68` onto `release/rel_1.3`
+- [x] PR #73 merged into `develop` 2026-12-14 (`739fa1f`). Jeff then moved T-016 from 1.3.1 into v1.3.0 (2026-12-15): it ships in v1.3.0-RC.2, cut by the `develop` → `main` PR, and the RC.2 regression re-run covers it in block C step 4
 
 ## Implementation notes (2026-12-14)
 
@@ -84,7 +84,7 @@ Found by the v1.3.0-RC.1 release regression on 2026-12-14 (AstrOs.Server's local
   - Cost if wrong: none in function. A panic in the instant between the create and the store skips the wake, which is the old behavior.
 - **Ruling: a failed create aborts after logging,** as the checked creates do (CLAUDE.md recipe step 5). Cost if wrong: a board out of memory at boot reboots, instead of running with no script playback.
 - **Ruling: the new phase-c case is 3a**, not an inserted case 4, so "phase-c § 2 cases 1–5" (above) and the RC.1 record's §2.1–§2.6 stay valid.
-- **Ruling: release-regression block C step 4 starts at 1.3.1.** Block C repeats on every RC, and v1.3.0's RC.2 re-run, which has no T-016, would fail it.
+- **Ruling: release-regression block C step 4 starts at 1.3.1.** Block C repeats on every RC, and v1.3.0's RC.2 re-run, which has no T-016, would fail it. Superseded 2026-12-15: T-016 is in v1.3.0-RC.2 (Jeff), so step 4 now starts at RC.2.
 - **Final review (2026-12-14, fresh context): no Critical issues, one Important, fixed.**
   - **Fixed:** case 3a and Verification above couldn't be run both ways round. Swapping roles needs a long script with events on the other board. Both now use two 20 s scripts, one per board, and check both consoles (the boards start in step). The case's "about 17 s later" is gone: the RC.1 repro measured 14.8 s from `Queueing` to `Loading script`.
   - **Accepted residual: a stale notification can shorten one wait of the next script.**
