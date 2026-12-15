@@ -315,6 +315,7 @@ speed 5 → 26.25 s (26.4 s), speed 5 / accel 1 → 26.89 s (26.84 s) — pass.
 
 22. **A bad release field keeps the channel** (T-010)
    - Hand-edit a channel entry's 8th field on the SD card to `abc` (or `999`), then reboot. (Not `RELOAD_CONFIG`: the only path that sends it, a config deploy, rewrites the SD file first.)
+   - Or, without pulling the card: `UPDATE maestro_channels SET release_ms = 999 WHERE id = '<channel id>'`, then sync. AstrOs.Server checks `release_ms` when it saves a channel, not when it sends one, so the deploy writes `…:999` to the SD file. The reload after the sync logs the warning, and so does every boot after it. Reset the channel to 5000 and sync afterwards.
    - Expected: one warning on its own line, `W (<ms>) AstrOsFileUtils: Maestro channels with an invalid release time (accepted 1000-120000 ms), using 5000 ms: ch <id> 'abc'`. The `W (…) AstrOsFileUtils:` prefix and the line break are the logger-adapter fix. Several bad channels share that one line (up to four listed, then `(+N more)`). The channel stays enabled and releases at 5 s.
    - An entry with more than 8 fields keeps its channel, with the extras ignored and one `Maestro channel entries with more than 8 fields (extra fields ignored): N` warning.
 
