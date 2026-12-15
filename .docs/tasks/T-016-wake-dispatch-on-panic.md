@@ -54,11 +54,11 @@ Found by the v1.3.0-RC.1 release regression on 2026-12-14 (AstrOs.Server's local
 
 - `pio test -e test` green; `pio run -e lolin_d32_pro` and `pio run -e metro_s3` both build.
 - Bench, on the two-board rig with an AstrOs.Server build of the day:
-  1. Upload a 20 s body-only script and a short core-only script.
-  2. Run the body script, panic at +3 s, then Panic Clear.
-  3. Run the core script.
-  4. On the padawan console, `Loading script` follows `Queueing` within about 250 ms, not about 20 s.
-  5. Repeat with the roles swapped, so the master holds the long placeholder.
+  1. Upload two 20 s scripts: A body-only (events on the master) and B core-only (events on the padawan).
+  2. Run A, panic at +3 s, then Panic Clear.
+  3. Run B.
+  4. On both consoles, `Loading script` follows `Queueing` within about 250 ms. The padawan, which held A's placeholder, doesn't wait for its end.
+  5. Repeat the other way round (run B, panic, clear, run A), so the master holds the long placeholder.
   6. Then run phase-c § 2 cases 1–5 and release-regression block C.
 
 ## Implementation checklist
@@ -69,7 +69,7 @@ Found by the v1.3.0-RC.1 release regression on 2026-12-14 (AstrOs.Server's local
 - [x] Notification slot free (below)
 - [x] QA: `code-review-phase-c.md` § 2 case 3a; `release-regression.md` block C step 4, from 1.3.1; the `vTaskDelay` wording in phase-c § 2, random-span case 11's note and the `PLAN.md` Backlog item now says "relative wait"
 - [x] `pio test -e test` green (664/664); both boards build; clang-format 18.1.8 clean on `src/main.cpp`
-- [ ] Code review
+- [x] Code review: one fresh-context final review, no Critical, one Important (fixed; Implementation notes)
 - [ ] Bench (human-gated): the repro both ways round, phase-c § 2 cases 1–5 and 3a, release-regression block C, no `Animation Dispatch Stack HWM`
 
 ## Implementation notes (2026-12-14)
@@ -84,5 +84,12 @@ Found by the v1.3.0-RC.1 release regression on 2026-12-14 (AstrOs.Server's local
 - **Ruling: a failed create aborts after logging,** as the checked creates do (CLAUDE.md recipe step 5). Cost if wrong: a board out of memory at boot reboots, instead of running with no script playback.
 - **Ruling: the new phase-c case is 3a**, not an inserted case 4, so "phase-c § 2 cases 1–5" (above) and the RC.1 record's §2.1–§2.6 stay valid.
 - **Ruling: release-regression block C step 4 starts at 1.3.1.** Block C repeats on every RC, and v1.3.0's RC.2 re-run, which has no T-016, would fail it.
+- **Final review (2026-12-14, fresh context): no Critical issues, one Important, fixed.**
+  - **Fixed:** case 3a and Verification above couldn't be run both ways round. Swapping roles needs a long script with events on the other board. Both now use two 20 s scripts, one per board, and check both consoles (the boards start in step). The case's "about 17 s later" is gone: the RC.1 repro measured 14.8 s from `Queueing` to `Loading script`.
+  - **Accepted residual: a stale notification can shorten one wait of the next script.**
+    - Trigger: the dispatch task is preempted in the microseconds between a wait ending and `scriptIsLoaded()`. While it's preempted, a PANIC and the next RUN are both processed, and `handlePanicStop` never blocks (no Maestro modules).
+    - Effect: that pass loads the new script, and its first wait returns at once. Event 2 fires early; on a placeholder board, the placeholder is skipped.
+    - No code change: clearing the count before `scriptIsLoaded()` only narrows the window. Closing it needs `AnimationController`'s panic generation, and the Contract pins that API.
+  - Deferred minors are in the PR body: the Context's "about 20 s later" (the repro is 14.8 s), and `handlePanicStop`'s step-1 comment, which doesn't mention the wake.
 - **Edge, unchanged in kind:** if `panicStop()`'s 5 s `animationMutex` take times out, the script queue isn't cleared (its ERROR says so). The woken task then loads the next queued script at once, where before it did so when the current delay ended. A fix needs `panicStop()` to report the timeout, and the Contract pins `AnimationController`'s API.
 
