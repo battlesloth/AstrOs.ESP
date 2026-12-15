@@ -23,14 +23,19 @@ Covers the Phase C code-review remediation work landing on branch `fix/code-revi
 
 ## 2. Animation dispatch refactor (Task 2)
 
-**Goal:** Confirm dispatch cadence, panic-stop responsiveness, and script chaining behave equivalently to the pre-refactor timer-driven implementation, now that dispatch runs from a dedicated FreeRTOS task using `vTaskDelay`.
+**Goal:** Confirm dispatch cadence, panic-stop responsiveness, and script chaining behave equivalently to the pre-refactor timer-driven implementation, now that dispatch runs from a dedicated FreeRTOS task with a wait relative to now (`vTaskDelay`; since T-016 `ulTaskNotifyTake`, which a panic ends early).
 
 1. **Cadence timing.** Run a script with known-interval commands (e.g. servo moves every 200 ms for 30 iterations). Timestamp each `Maestro command val` line (verbose build) and compute actual inter-command deltas.
    - **Expected:** 200 ms ± 10 ms per step. No progressive drift across the 30 iterations.
 2. **Long-delay scripted pause.** Run a script with a single command followed by a ≥ 5 second scripted delay, then several commands at 100 ms intervals.
-   - **Expected:** First command fires, task sleeps for the 5 s, then the subsequent commands fire at their scripted 100 ms intervals — NOT a catch-up burst where the post-delay commands arrive simultaneously. (This validates the `vTaskDelay` choice over `vTaskDelayUntil`.)
+   - **Expected:** First command fires, task sleeps for the 5 s, then the subsequent commands fire at their scripted 100 ms intervals — NOT a catch-up burst where the post-delay commands arrive simultaneously. (This validates a relative wait over `vTaskDelayUntil`.)
 3. **Panic-stop mid-script.** Start a long-running script (30+ s). Issue panic-stop from the web UI mid-playback.
    - **Expected:** Dispatch stops within one delay cycle (≤ 250 ms + the current scripted delay). No queued servo/serial/I2C/GPIO commands dispatched after the panic-stop log line.
+3a. **Next script after a panic** (T-016; v1.3.0-RC.1 regression issue 4). Needs the master and a padawan and two 20 s scripts: A with events on the master only, and B with events on the padawan only. In each, the board with no events holds the server's whole-script NONE placeholder (`0|20000|0;0|0|0`).
+   - Run A, panic at +3 s, Panic Clear, then run B. The padawan held A's placeholder.
+   - **Expected:** on both boards, B's `Loading script` follows its `Queueing` line within about 250 ms (the idle wake interval), so the boards start in step. The padawan doesn't wait for the end of A's placeholder (about 15 s after `Queueing` in the RC.1 repro).
+   - Then the other way round: run B, panic at +3 s, Panic Clear, run A. The master held B's placeholder. Expect the same on both boards.
+   - Before T-016 (1.3.0 and earlier) the board that held the placeholder waits out the rest of its delay, then plays late.
 4. **Script chaining.** Queue script A (short). When it completes, queue script B. Repeat A then C with no gap.
    - **Expected:** Each script plays to completion. No missed first command on the second script.
 5. **Idle to active.** Let the device sit idle (no script) for 2 minutes. Queue a script.

@@ -217,7 +217,7 @@ Since T-012 two Maestro spans no longer fill the servo queue in a normal build, 
    - the scripted events keep the script's spacing (within ~20 ms), and the end-time Home is the last scripted event. This bound holds on a normal (non-verbose) build, measured with throwaway timing lines.
      - On a verbose build, judge only the dispatch→execution latencies above. Seven spans at 20–40 ms gaps saturate the 115200-baud console, and each scripted command's own logging adds to the next delay, so the offset grows (660 → 790 ms over the 20 s script; v1.3.0-RC.1 regression).
      - Every event after the same-time span starts is dispatched late by one fixed offset, about 560 ms with seven spans at t=0, and the offset doesn't grow.
-     - The offset exists because the dispatcher waits each delay from when the previous command finished (`vTaskDelay`, at least 10 ms per command), and the span starts took that long with the console busy.
+     - The offset exists because the dispatcher waits each delay from when the previous command finished (a relative wait, at least 10 ms per command), and the span starts took that long with the console busy.
    - one `Random change dropped, … half full` line per span (each span logs only its first drop): the spans are asking for more than the queue tasks can run
 4. **Fail:** a scripted event 2 s late, a `Send … queue fail`, or, on a normal build, a script that ends later than its end time plus the fixed offset.
 

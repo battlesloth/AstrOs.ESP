@@ -56,6 +56,7 @@ The order matters: A needs boards still on the previous release, and F leaves a 
 1. `maestro-servo-release.md` cases 7, 7a, 7b and 7d on the RC build.
 2. `random-span-events.md` cases 6 and 9 on the RC build. The per-command checks don't apply there: go by the `Panic:` lines and the hardware.
 3. Case 7c and, if random spans are in the release, 6 and 9 again on the verbose build, with the per-command checks.
+4. From 1.3.1 (T-016): `code-review-phase-c.md` § 2 case 3a, both ways round, on the RC build. **Pass:** the next script loads within about 250 ms of `Queueing`. Firmware 1.3.0 and earlier waits out the panicked script's remaining delay (v1.3.0-RC.1 regression issue 4), so skip this step there.
 
 ### D. Changed areas
 
