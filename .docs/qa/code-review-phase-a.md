@@ -2,7 +2,7 @@
 
 **Branch:** `fix/code-review-phase-a`
 **Plan:** removed in T-057; `git log --diff-filter=D --oneline -- '*code-review-phase-a*'` finds it
-**Related:** `.docs/code-review/code-review.md` (issues #1, #4, #6, #11, #12, #23, #28)
+**Related:** the April 2026 code review (removed in be46124; `git show be46124^:.docs/code-review/code-review.md`) (issues #1, #4, #6, #11, #12, #23, #28)
 
 ## Preconditions
 
