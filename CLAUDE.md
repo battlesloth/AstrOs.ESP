@@ -8,7 +8,7 @@ AstrOs.ESP is ESP-IDF firmware (built via PlatformIO) for the AstrOs astromech a
 
 ## Branching and merge workflow
 
-- **`develop` is the integration branch.** Feature work branches off `develop` and merges back via pull request. Branch names carry the story ID: `feature/T-NNN-<slug>` (`ci/...` and `fix/...` prefixes keep working for their kinds of work). One story per branch. PR title: `T-NNN: <story title>`, with verification evidence in the body.
+- **`develop` is the integration branch.** Feature work branches off `develop` and merges back via pull request. Branch names carry the story ID: `feature/T-NNN-<slug>` (`ci/...` and `fix/...` prefixes keep working for their kinds of work). One story per branch: bring `develop` up to date with `origin/develop`, then `git switch --no-track -c feature/T-NNN-<slug> develop`. PR title: `T-NNN: <story title>`, with verification evidence in the body.
 - **Doc-only carve-out:** changes limited to `CLAUDE.md`, `README.md`, `PLAN.md`, `.docs/`, or other prose files may be committed directly to `develop`. Anything build-affecting always rides a branch + PR.
 - **`main` is reserved for release-candidate cuts.** Direct commits to `main` are forbidden — they bypass the RC build pipeline that fires on `push: branches: [main]` and would pollute the RC stream. Always integrate through PR.
 - **`release/rel_X.Y` branches** are cut from `main` when a version is ready to ship. Bug fixes for a released line target the relevant `release/rel_*` branch; forward-port vs backport is decided case-by-case.
@@ -130,7 +130,7 @@ When a feature's logic lives in `main.cpp`, move it into a domain lib so `main.c
    - The accepted log change is the console prefix (the lib's `TAG`). Check QA plans that quote prefixes, and list any reworded line in the story.
    - `git grep` every old identifier, comments included.
    - Run the native suite and both board builds, then the domain's bench cases.
-8. **Update** the lib table above and the story's checklist in `../AstrOs.Server/.docs/releases/1.4/esp-main-decomposition/` (the remaining domains are its stories).
+8. **Update** the lib table above and the story's checklist in `../AstrOs.Server/.docs/releases/1.4/esp-main-decomposition/extract-domains/` (the remaining domains are its stories).
 
 ### Runtime roles: master vs padawan
 
@@ -148,11 +148,11 @@ Queues carry POD structs (`queue_msg_t`, `queue_serial_msg_t`, `astros_interface
 - **Producer** `malloc`s, `memcpy`s, calls `xQueueSend`. If send fails, producer frees.
 - **Consumer** task must `free()` the embedded pointers *after* processing the dequeued message.
 
-An April 2026 code review (`.docs/code-review/code-review.md`) catalogs several places where consumers currently fail to free — when adding or modifying queue consumers, make sure the ownership handoff is explicit and matches that convention.
+An April 2026 code review (removed in be46124; `git show be46124^:.docs/code-review/code-review.md`) catalogs several places where consumers currently fail to free — when adding or modifying queue consumers, make sure the ownership handoff is explicit and matches that convention.
 
 ### Known-fragile areas
 
-`.docs/code-review/code-review.md` is a comprehensive review with P0–P3 findings. Skim it before making changes in any of these areas:
+The April 2026 code review (removed in be46124; `git show be46124^:.docs/code-review/code-review.md`) is a comprehensive review with P0–P3 findings. Skim it before making changes in any of these areas:
 
 - `main.cpp` timer callbacks (`pollingTimerCallback`, `animationTimerCallback`) — leak hazards + stack pressure.
 - `AstrOsEspNow` peer list — no mutex protecting `peers` vector.
@@ -187,17 +187,18 @@ When touching these files, prefer fixes that also resolve the relevant review it
 
 - **Story files live in the server repo**, in `../AstrOs.Server/.docs/releases/<version>/<initiative>/<epic>/T-NNN-<slug>.md`. This repo's are the ones with `repo: esp` or `repo: both` front matter. Start at `../AstrOs.Server/.docs/releases/1.4/README.md`. Out-of-release candidates: `../AstrOs.Server/.docs/BACKLOG.md`, area "AstrOs.ESP (firmware repo)".
 - **Ids** come from `../AstrOs.Server/.docs/releases/next-id`. Taking one bumps that file in the same server commit; ids are never reused.
-- **Status changes are doc-only commits to server `develop`**: every change to a story's front matter, every stub or ready text, every regenerated README. Run `node .docs/tools/release-overview.mjs` in the server repo before each one. When the server checkout is on another branch, commit through `../AstrOs.Server-develop` (`git worktree add ../AstrOs.Server-develop develop` in the server repo, created on first need). Jeff pushes `develop` from VS Code.
+- **Status changes are doc-only commits to server `develop`**: every change to a story's front matter, every stub or ready text, every regenerated README. Run the generator of the checkout you commit in: `node ../AstrOs.Server/.docs/tools/release-overview.mjs` when the server checkout is on `develop`, otherwise `node ../AstrOs.Server-develop/.docs/tools/release-overview.mjs`. Its `--check` must exit 0. When the server checkout is on another branch, commit through `../AstrOs.Server-develop` (`git worktree add ../AstrOs.Server-develop develop` in the server repo, created on first need). Jeff pushes `develop` from VS Code.
 - **This repo's branches** stay `feature/T-NNN-<slug>`, one story per branch, PR title `T-NNN: <title>`. A `both` story gets a branch with the same name in each repo. A branch here changes code, tests, `.docs/qa/` and `.docs/protocol.md`; it never edits a story's front matter or the server's generated READMEs and `PLAN.md`.
-- **Push `develop` before a story's PR.** A branch cut from `develop` carries every `develop` commit not yet on GitHub (`git log --oneline origin/develop..develop`). Before the PR opens, name them and ask Jeff to push `develop` first, or the PR's diff includes them.
+- **Push `develop` before a story's PR.** Bring `develop` up to date with `origin/develop`, then `git switch --no-track -c feature/T-NNN-<slug> develop`. A branch cut from `develop` carries every `develop` commit not yet on GitHub (`git log --oneline origin/develop..develop`). Before the PR opens, name them and ask Jeff to push `develop` first, or the PR's diff includes them.
+- **A story's status is its front matter on server `develop`; the repo wins over memory.**
 - **Flip `status:`** as the server's Workflow § Story status says: `in-progress` at branch cut, `in-review` with `pr:` at PR open, `done` after the merge.
 - **`done` only after the merge.** A story is `done` once Jeff has merged its PR (the first session that sees the merge flips it, on server `develop`) and its Verification runs green. A bench or droid check still owed after the merge goes in the server `PLAN.md`'s Open checks.
 - **Status lives in the server repo's `PLAN.md`** (Status, Open checks, Log); this repo's `PLAN.md` carries only the firmware Status block and its Log. Both `PLAN.md` files are authoritative over agent memory: when they disagree with memory, `PLAN.md` wins.
 
 ### Session ritual
 
-- **Open:** read this repo's `PLAN.md` and the 1.4 README in the server repo (`../AstrOs.Server/.docs/releases/1.4/README.md`, as on server `develop`), and state current status — active work, story in progress, what's next — before touching code.
-- **Close:** update this repo's `PLAN.md` Status block and append a Log entry (dated header + short sub-bullets) for any completed story; the server's `PLAN.md` gets the story's Log entry and Open checks, on server `develop`. Quick fixes stay out of the Log. Say whether either `develop` has unpushed status commits. A session that ends without this is not finished.
+- **Open:** read this repo's `PLAN.md` and the 1.4 README in the server repo (`../AstrOs.Server/.docs/releases/1.4/README.md`, as on server `develop`) and the Open checks in `../AstrOs.Server/PLAN.md`, and state current status — active work, story in progress, what's next — before touching code.
+- **Close:** update this repo's `PLAN.md` Status block; this repo's `PLAN.md` Log holds firmware-only events (releases, RCs, version bumps), and the server's `PLAN.md` gets the story's Log entry (added at the top) and Open checks, on server `develop`. Quick fixes stay out of the Log. Say whether either `develop` has unpushed status commits. A session that ends without this is not finished.
 
 ### Three tiers
 
@@ -207,7 +208,7 @@ When touching these files, prefer fixes that also resolve the relevant review it
 
 ### Story rules
 
-- The story's Context / Contract / Task / Acceptance criteria / Out of scope / Verification sections are written and **committed before implementation code**, on server `develop`, with `status: ready`. The Implementation checklist is added when work starts; check off + commit as work proceeds.
+- The story's Context / Contract / Task / Acceptance criteria / Out of scope / Verification sections are written and **committed before implementation code**, on server `develop`, with `status: ready`. The Implementation checklist is added when work starts; check off + commit as work proceeds. A `repo: esp` story's Implementation checklist and Contract amendments are doc-only commits on server `develop` (through `../AstrOs.Server-develop` when the server checkout is on another branch).
 - **Sizing rules** (all must hold, else split): one session with headroom; zero unmade architectural decisions; independently verifiable; pinned interfaces; a diff small enough that it will actually be read.
 - Treat the **Contract** section as immutable — wire formats shared with AstrOs.Server, NVS layouts on already-flashed boards, queue-ownership rules, PURE-lib purity. If it seems wrong, stop and raise it — do not adapt it silently. If a needed contract doesn't exist, designing it is its own story.
 - Respect **Out of scope**. Adjacent improvements — including tempting fixes from the code-review catalog in files the story touches — go in a note or `../AstrOs.Server/.docs/BACKLOG.md`, not the diff, unless the story is about that finding.
@@ -226,7 +227,7 @@ For each feature, create a manual QA test plan in `.docs/qa/` with a descriptive
 
 QA plans should be committed alongside the feature work they cover. Completing a task includes updating the owning feature's QA plan (or creating it if the feature is new) — the feature plans are the living regression suite; there is no per-task QA intermediate.
 
-For features that touch native-testable code (`lib/AstrOsMessaging`, pure utilities in `lib/AstrOsUtility`), add or extend native unit tests in `test/test_native/` as the first line of defense. QA plans cover the end-to-end hardware behavior on top of that — they don't replace native test coverage.
+For features that touch native-testable code (`lib_native/AstrOsMessaging`, pure utilities in `lib_native/AstrOsUtility`), add or extend native unit tests in `test/test_native/` as the first line of defense. QA plans cover the end-to-end hardware behavior on top of that — they don't replace native test coverage.
 
 ## Skills & Subagents
 
@@ -235,7 +236,7 @@ Use the following skills and subagents as part of the development workflow:
 - **Brainstorming** (`superpowers:brainstorming`): Always brainstorm before building new features — this is also the vehicle for seam-discovery sessions that decompose project-tier work into tasks.
 - **Write Plan** (`superpowers:writing-plans`): Use when authoring an epic's stories. The output lands as story files in the server repo's `.docs/releases/` tree (template: `../AstrOs.Server/.docs/templates/task.md`), not standalone plan documents.
 - **Execute Plan** (`superpowers:executing-plans`): Use to execute written implementation plans with review checkpoints.
-- **TDD** (`superpowers:test-driven-development`): Applies to code that compiles under `[env:test]` — today that is primarily `lib/AstrOsMessaging` and pure utility code in `lib/AstrOsUtility`. When adding new logic that *could* live in a native-testable lib, default to putting it there so tests can cover it. For code that touches FreeRTOS, ESP-IDF drivers, or hardware, use QA plans instead.
+- **TDD** (`superpowers:test-driven-development`): Applies to code that compiles under `[env:test]` — today that is primarily `lib_native/AstrOsMessaging` and pure utility code in `lib_native/AstrOsUtility`. When adding new logic that *could* live in a native-testable lib, default to putting it there so tests can cover it. For code that touches FreeRTOS, ESP-IDF drivers, or hardware, use QA plans instead.
 - **Feature Dev** (`feature-dev:feature-dev`): Use for guided feature development with codebase understanding and architecture focus.
 - **Debugging** (`superpowers:systematic-debugging`): Use systematic debugging for any bug, test failure, or unexpected behavior before proposing fixes.
 - **Verification** (`superpowers:verification-before-completion`): Always verify before claiming work is done or creating a PR. Run tests and confirm output — evidence before assertions.
