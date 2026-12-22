@@ -10,4 +10,4 @@ Master-only OTA forwarder for the mesh-forward feature. Consumes:
 Runs on a dedicated FreeRTOS task pinned to core 1. Master only — gated
 on `isMasterNode` at task spawn in `src/main.cpp`.
 
-See `.docs/plans/` for design + implementation history.
+Design and implementation history: the mesh-forward plans, removed in T-057; `git log --diff-filter=D --oneline -- '*mesh-forward*'` finds them.

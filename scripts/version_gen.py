@@ -7,7 +7,7 @@ Runs as a PlatformIO pre-build hook (wired from platformio.ini via
 script (`python3 scripts/version_gen.py`). Both entry points produce
 the same output: lib_native/AstrOsUtility/src/version_generated.hpp.
 
-Version resolution rules (see .docs/plans/20260411-0905-ci-pipeline-design.md):
+Version resolution rules:
 
   BASE_VERSION = contents of VERSION file (e.g. "1.0.0")
   BASE_TAG     = `git describe --tags --abbrev=0`  (e.g. "v1.0.0-RC.3")
