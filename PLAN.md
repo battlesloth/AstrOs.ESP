@@ -48,15 +48,7 @@ Spec: AstrOs.Server `.docs/specs/20261122-0847-per-channel-servo-release-design.
 
 ## main.cpp decomposition
 
-Goal (Jeff, 2026-10-30): `main.cpp` keeps `app_main`, `init` and one-line touchpoints; the logic moves into domain libs. Recipe: CLAUDE.md "Extracting a domain from main.cpp". Pilot: `lib/RandomEffectsController` (T-009, PR #65). Unscheduled: each domain is its own task with no behavior change, verified by a diff of the moved bodies with the renames mapped back, both board builds, and the domain's QA cases. Candidates, largest first (line counts as of 2026-10-30, `main.cpp` at 2361 lines):
-
-- [ ] Interface messages: `interfaceResponseQueueTask` and its handlers (`handleRegistrationSync`, `handleSetConfig`, `handleSaveScript`, `handleRunSctipt`, `handleRunCommand`, `handlePanicStop`, `handleFormatSD`, `handleServoTest`), ~500 lines
-- [ ] Script dispatch: `animationDispatchTask` (the per-type switch and the serial `\n` / `\r` unescape) and `animationQueueTask`; likely joins `AnimationController`, ~310 lines
-- [ ] ESP-NOW glue: `espnowQueueTask`, `pollingTimerCallback`, the send/recv callbacks, `cachePeer`, `updateSeviceConfig`; likely joins `AstrOsEspNow`, ~290 lines
-- [ ] Maestro registry: `maestroModules` and its mutex, `loadMaestroConfigs`, `readMaestroChannel`, `servoQueueTask`, `servoShutdownTimerCallback`; panic step 3 and `RandomEffectsCtrl` call into it, ~240 lines
-- [ ] Service and button: `serviceQueueTask`, `buttonListenerTask`, ~165 lines
-- [ ] Serial channels: `serialCh1QueueTask`, `serialCh2QueueTask`, `astrosRxTask`, ~150 lines
-- [ ] Thin consumer loops: `i2cQueueTask`, `gpioQueueTask` and the three OTA task loops move into their libs' `TaskEntry`, ~125 lines
+Moved to AstrOs.Server .docs/releases/1.4/esp-main-decomposition/ (T-054).
 
 ## Standalone tasks
 
