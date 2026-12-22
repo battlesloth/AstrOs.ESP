@@ -9,7 +9,7 @@ It covers these cross-repo wire surfaces:
 - **C.** Animation script commands: the per-controller script string inside `DEPLOY_SCRIPT`, including random-span types 6 and 7.
 - **D.** Module config: the per-controller config string inside `DEPLOY_CONFIG`, including the Maestro channel entry and its release-time field.
 
-The Server ↔ Vue WebSocket contract (`flashJobStarted`, `flashControllerUpdate`, etc.) lives in AstrOs.Server only: senders `astros_api/src/firmware/flash_orchestrator.ts` and `astros_api/src/models/enums.ts`; receivers `astros_vue/src/composables/useWebsocket.ts` and `astros_vue/src/stores/firmware.ts` (all in AstrOs.Server).
+The Server ↔ Vue WebSocket contract (`flashJobStarted`, `flashControllerUpdate`, etc.) lives in AstrOs.Server only; see `astros_api/src/firmware/flash_orchestrator.ts` and `astros_api/src/models/enums.ts` for the senders, and `astros_vue/src/composables/useWebsocket.ts` and `astros_vue/src/stores/firmware.ts` for the receivers.
 
 ## Reserved enum ranges
 
@@ -261,9 +261,9 @@ Master                                 Padawan
 
 ## C. Animation script commands (Server → ESP, inside `DEPLOY_SCRIPT`)
 
-Added 2026-10-22 for random span events (spec: AstrOs.Server `.docs/specs/20261022-0748-random-span-events-design.md`). Types 0–5 are documented here as they already exist. Types 6 and 7 are new.
+Added 2026-10-22 for random span events. Types 0–5 are documented here as they already exist. Types 6 and 7 are new.
 
-Type 6 grew to 14 fields on 2026-12-09, before any release carried it (spec: AstrOs.Server `.docs/specs/20261209-0745-random-span-speed-range-design.md`).
+Type 6 grew to 14 fields on 2026-12-09, before any release carried it (AstrOs.Server T-032).
 
 ### Grammar
 
@@ -319,7 +319,7 @@ When extending this table, **append**. Never renumber.
 
 ## D. Module config (Server → ESP, inside `DEPLOY_CONFIG`)
 
-Added 2026-11-22 for per-channel servo release times (spec: AstrOs.Server `.docs/specs/20261122-0847-per-channel-servo-release-design.md`). The format before field 8 already existed and is documented here as it stands.
+Added 2026-11-22 for per-channel servo release times. The format before field 8 already existed and is documented here as it stands.
 
 ### Grammar
 
