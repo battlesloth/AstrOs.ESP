@@ -12,10 +12,6 @@ Last:    2026-12-22 — T-057: this repo's `.docs/` plans and tasks removed; `PL
 
 ## Log
 
-- 2026-12-22 T-057 — Point AstrOs.ESP at the shared release tree and remove its old plan files
-  - `.docs/completed-plans/`, `.docs/plans/`, `.docs/tasks/` and `.docs/templates/` are deleted. `.docs/qa/`, `.docs/protocol.md` and `.docs/agentic-workflow.md` stay, the last one now a pointer to the server's workflow.
-  - `PLAN.md` is now the title, the Work line, Status and Log. The task lists, the project sections, Completed projects and the Log entries before T-057 are gone.
-  - `CLAUDE.md`'s Workflow section is restated for the shared tree; its other rules are unchanged.
-  - The `.docs/qa/`, `.docs/protocol.md` and `scripts/README.md` references to the removed files are dropped or reworded. A small PR still to open rewrites the two code comments that cited them (`test/test_native/astros_string_utils_tests.cpp`, `scripts/version_gen.py`).
-
 Older entries (before T-057) are in the `PLAN.md` this story replaced: see `.docs/agentic-workflow.md`, "Removed history".
+
+- Story entries live in AstrOs.Server's `PLAN.md` Log (from T-057).
