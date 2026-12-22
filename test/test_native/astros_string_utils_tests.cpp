@@ -30,7 +30,7 @@ TEST(StringUtils, SplitString)
 //
 // Needs a dedicated cleanup: either update the test to parse the current format,
 // or update getMessageValueAt() to skip the binary header. Discovered during the
-// CI Phase 1 baseline check (see .docs/plans/20260411-0905-ci-phase1-versioning.md).
+// native test baseline run before the CI versioning work; it was disabled there, not fixed.
 TEST(StringUtils, DISABLED_GetMessageAt)
 {
     auto msgService = AstrOsEspNowMessageService();
