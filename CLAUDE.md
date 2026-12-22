@@ -127,10 +127,10 @@ When a feature's logic lives in `main.cpp`, move it into a domain lib so `main.c
      - map the new file's identifiers back to the old names with `sed 's/table_/randomTable/g; …' > new_mapped.cpp`
      - `diff -w old.cpp new_mapped.cpp`
      - expect only member signatures, injected calls, and locals that became members
-   - The accepted log change is the console prefix (the lib's `TAG`). Check QA plans that quote prefixes, and list any reworded line in the task file.
+   - The accepted log change is the console prefix (the lib's `TAG`). Check QA plans that quote prefixes, and list any reworded line in the story.
    - `git grep` every old identifier, comments included.
    - Run the native suite and both board builds, then the domain's bench cases.
-8. **Update** the lib table above and the `PLAN.md` "main.cpp decomposition" list.
+8. **Update** the lib table above and the story's checklist in `../AstrOs.Server/.docs/releases/1.4/esp-main-decomposition/` (the remaining domains are its stories).
 
 ### Runtime roles: master vs padawan
 
@@ -175,35 +175,44 @@ When touching these files, prefer fixes that also resolve the relevant review it
 - No Cursor / Copilot rules.
 - A pre-commit hook at `.githooks/pre-commit` auto-formats staged C/C++ files with clang-format. Activate once per clone: `git config core.hooksPath .githooks`. The hook is opt-in — it does nothing until `core.hooksPath` is set.
 - No submodules (`.gitmodules` is empty).
-- GitHub Actions CI lives under `.github/workflows/` — PR validation, RC builds, release builds, and weekly cache warming (see the Release workflow section; design history in `.docs/completed-plans/2026-04/20260411-0905-ci-pipeline-design.md`).
+- GitHub Actions CI lives under `.github/workflows/` — PR validation, RC builds, release builds, and weekly cache warming (see the Release workflow section; the CI design was removed in T-057; `git log --diff-filter=D --oneline -- '*ci-pipeline-design*'` finds it).
 
 ## Workflow (MANDATORY)
 
-**NEVER write implementation code without a committed task file.** Quick-tier fixes are the only exception. Rationale and templates: [`.docs/agentic-workflow.md`](./.docs/agentic-workflow.md). Task IDs are per-repo (independent of AstrOs.Server's sequence).
+**NEVER write implementation code without a story whose ready text is committed on the server repo's `develop` (status `ready` or later).** Quick-tier fixes are the only exception. The workflow is AstrOs.Server's, shared by both repos: [`../AstrOs.Server/.docs/agentic-workflow.md`](../AstrOs.Server/.docs/agentic-workflow.md); this repo's [`.docs/agentic-workflow.md`](./.docs/agentic-workflow.md) is a pointer to it and to the recipe for finding removed history. Ids T-001 to T-016 are this repo's history; new ids are shared.
 
-> **Note on plan mode:** Claude Code's in-session plan mode writes ephemeral working drafts to `~/.claude/plans/<session>.md`. Those are scratch. The committed task file in `.docs/tasks/` is the source of truth.
+> **Note on plan mode:** Claude Code's in-session plan mode writes ephemeral working drafts to `~/.claude/plans/<session>.md`. Those are scratch. The committed story file is the source of truth.
+
+### Where the work is
+
+- **Story files live in the server repo**, in `../AstrOs.Server/.docs/releases/<version>/<initiative>/<epic>/T-NNN-<slug>.md`. This repo's are the ones with `repo: esp` or `repo: both` front matter. Start at `../AstrOs.Server/.docs/releases/1.4/README.md`. Out-of-release candidates: `../AstrOs.Server/.docs/BACKLOG.md`, area "AstrOs.ESP (firmware repo)".
+- **Ids** come from `../AstrOs.Server/.docs/releases/next-id`. Taking one bumps that file in the same server commit; ids are never reused.
+- **Status changes are doc-only commits to server `develop`**: every change to a story's front matter, every stub or ready text, every regenerated README. Run `node .docs/tools/release-overview.mjs` in the server repo before each one. When the server checkout is on another branch, commit through `../AstrOs.Server-develop` (`git worktree add ../AstrOs.Server-develop develop` in the server repo, created on first need). Jeff pushes `develop` from VS Code.
+- **This repo's branches** stay `feature/T-NNN-<slug>`, one story per branch, PR title `T-NNN: <title>`. A `both` story gets a branch with the same name in each repo. A branch here changes code, tests, `.docs/qa/` and `.docs/protocol.md`; it never edits a story's front matter or the server's generated READMEs and `PLAN.md`.
+- **Push `develop` before a story's PR.** A branch cut from `develop` carries every `develop` commit not yet on GitHub (`git log --oneline origin/develop..develop`). Before the PR opens, name them and ask Jeff to push `develop` first, or the PR's diff includes them.
+- **`done` only after the merge.** A story is `done` once Jeff has merged its PR (the first session that sees the merge flips it, on server `develop`) and its Verification runs green. A bench or droid check still owed after the merge goes in the server `PLAN.md`'s Open checks.
+- **Status lives in one place:** the server repo's `PLAN.md` (Status, Open checks, Log). This repo's `PLAN.md` is a title, the Work line, a firmware Status block and a Log. The repo is authoritative over agent memory.
 
 ### Session ritual
 
-- **Open:** read `PLAN.md` (repo root) and state current status — active project, in-progress task, what's next — before touching code.
-- **Close:** update the `PLAN.md` Status block; append a Log entry (dated header + short sub-bullets) for any completed task. Quick fixes stay out of the Log. A session that ends without this is not finished.
-- `PLAN.md` is authoritative over agent memory: when they disagree, `PLAN.md` wins.
+- **Open:** read this repo's `PLAN.md` and the 1.4 README in the server repo (`../AstrOs.Server/.docs/releases/1.4/README.md`, as on server `develop`), and state current status — active work, story in progress, what's next — before touching code.
+- **Close:** update this repo's `PLAN.md` Status block and append a Log entry (dated header + short sub-bullets) for any completed story; the server's `PLAN.md` gets the story's Log entry and Open checks, on server `develop`. Quick fixes stay out of the Log. Say whether either `develop` has unpushed status commits. A session that ends without this is not finished.
 
 ### Three tiers
 
-- **Quick** — small, minimally invasive fixes during bench testing or feature review: logging tweaks, wording/copy changes, typo corrections, stack-size bumps driven by an observed high-water-mark warning. No artifact; fix directly on the active branch. If it grows, stop and promote to a task.
-- **Task** — anything else that passes the five sizing rules as one unit. One file: `.docs/tasks/T-NNN-<slug>.md` from [`.docs/templates/task.md`](./.docs/templates/task.md).
-- **Project** — work that fails the sizing rules. Run a seam-discovery session (`superpowers:brainstorming`) to split it into task files + a `PLAN.md` section before implementing anything. Split at the natural firmware seams — wire format + native tests, then queue producer/consumer wiring, then hardware integration + QA — so each task compiles and ships on its own.
+- **Quick** — small, minimally invasive fixes during bench testing or feature review: logging tweaks, wording/copy changes, typo corrections, stack-size bumps driven by an observed high-water-mark warning. No artifact; fix directly on the active branch. If it grows, stop and promote to a story.
+- **Story** — anything else that passes the five sizing rules as one unit. One file in the server repo's release tree, from `../AstrOs.Server/.docs/templates/task.md`.
+- **Epic / initiative** — work that fails the sizing rules. Run a seam session (`superpowers:brainstorming`) to turn its `planned` stubs into `ready` stories before implementing anything. Split at the natural firmware seams — wire format + native tests, then queue producer/consumer wiring, then hardware integration + QA — so each story compiles and ships on its own.
 
-### Task rules
+### Story rules
 
-- The task file's Context / Contract / Task / Acceptance criteria / Out of scope / Verification sections are written and **committed before implementation code**. The Implementation checklist is added when work starts; check off + commit as work proceeds.
+- The story's Context / Contract / Task / Acceptance criteria / Out of scope / Verification sections are written and **committed before implementation code**, on server `develop`, with `status: ready`. The Implementation checklist is added when work starts; check off + commit as work proceeds.
 - **Sizing rules** (all must hold, else split): one session with headroom; zero unmade architectural decisions; independently verifiable; pinned interfaces; a diff small enough that it will actually be read.
-- Treat the **Contract** section as immutable — wire formats shared with AstrOs.Server, NVS layouts on already-flashed boards, queue-ownership rules, PURE-lib purity. If it seems wrong, stop and raise it — do not adapt it silently. If a needed contract doesn't exist, designing it is its own task.
-- Respect **Out of scope**. Adjacent improvements — including tempting fixes from the code-review catalog in files the task touches — go in a note or the `PLAN.md` Backlog, not the diff, unless the task is about that finding.
-- Never make an architectural decision mid-task. If one surfaces, stop, state the options, and wait.
-- A task is done only when its **Verification** section runs green — never claim completion without running it. Done also includes updating the owning feature's QA plan in `.docs/qa/`, moving the task file to `.docs/tasks/completed/`, and flipping the `PLAN.md` checkbox.
-- If the diff is ballooning past what the task implies, stop and propose a split.
+- Treat the **Contract** section as immutable — wire formats shared with AstrOs.Server, NVS layouts on already-flashed boards, queue-ownership rules, PURE-lib purity. If it seems wrong, stop and raise it — do not adapt it silently. If a needed contract doesn't exist, designing it is its own story.
+- Respect **Out of scope**. Adjacent improvements — including tempting fixes from the code-review catalog in files the story touches — go in a note or `../AstrOs.Server/.docs/BACKLOG.md`, not the diff, unless the story is about that finding.
+- Never make an architectural decision mid-story. If one surfaces, stop, state the options, and wait.
+- A story is done only when its PR has merged and its **Verification** section runs green — never claim completion without running it. Done also includes updating the owning feature's QA plan in `.docs/qa/`, then, after the merge, setting the story's `status:` to `done` on server `develop`.
+- If the diff is ballooning past what the story implies, stop and propose a split.
 
 ## QA Test Plans
 
@@ -223,7 +232,7 @@ For features that touch native-testable code (`lib/AstrOsMessaging`, pure utilit
 Use the following skills and subagents as part of the development workflow:
 
 - **Brainstorming** (`superpowers:brainstorming`): Always brainstorm before building new features — this is also the vehicle for seam-discovery sessions that decompose project-tier work into tasks.
-- **Write Plan** (`superpowers:writing-plans`): Use when authoring project-tier task sets. The output lands as task files in `.docs/tasks/` (template: `.docs/templates/task.md`), not standalone plan documents.
+- **Write Plan** (`superpowers:writing-plans`): Use when authoring an epic's stories. The output lands as story files in the server repo's `.docs/releases/` tree (template: `../AstrOs.Server/.docs/templates/task.md`), not standalone plan documents.
 - **Execute Plan** (`superpowers:executing-plans`): Use to execute written implementation plans with review checkpoints.
 - **TDD** (`superpowers:test-driven-development`): Applies to code that compiles under `[env:test]` — today that is primarily `lib/AstrOsMessaging` and pure utility code in `lib/AstrOsUtility`. When adding new logic that *could* live in a native-testable lib, default to putting it there so tests can cover it. For code that touches FreeRTOS, ESP-IDF drivers, or hardware, use QA plans instead.
 - **Feature Dev** (`feature-dev:feature-dev`): Use for guided feature development with codebase understanding and architecture focus.
