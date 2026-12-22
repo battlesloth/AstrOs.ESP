@@ -9,7 +9,7 @@ It covers these cross-repo wire surfaces:
 - **C.** Animation script commands: the per-controller script string inside `DEPLOY_SCRIPT`, including random-span types 6 and 7.
 - **D.** Module config: the per-controller config string inside `DEPLOY_CONFIG`, including the Maestro channel entry and its release-time field.
 
-The Server ↔ Vue WebSocket contract (`flashJobStarted`, `flashControllerUpdate`, etc.) lives in AstrOs.Server only; see the OTA decomposition plan, § "Server ↔ Vue" (design: removed in T-057; `git log --diff-filter=D --oneline -- '*firmware-ota-decomposition*'` finds it).
+The Server ↔ Vue WebSocket contract (`flashJobStarted`, `flashControllerUpdate`, etc.) lives in AstrOs.Server only: senders `astros_api/src/firmware/flash_orchestrator.ts` and `astros_api/src/models/enums.ts`; receivers `astros_vue/src/composables/useWebsocket.ts` and `astros_vue/src/stores/firmware.ts` (all in AstrOs.Server).
 
 ## Reserved enum ranges
 

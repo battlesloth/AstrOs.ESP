@@ -8,7 +8,7 @@ AstrOs.ESP is ESP-IDF firmware (built via PlatformIO) for the AstrOs astromech a
 
 ## Branching and merge workflow
 
-- **`develop` is the integration branch.** Feature work branches off `develop` and merges back via pull request. Branch names carry the task ID: `feature/T-NNN-<slug>` (`ci/...` and `fix/...` prefixes keep working for their kinds of work). One task per branch. PR title: `T-NNN: <task title>`, with verification evidence in the body.
+- **`develop` is the integration branch.** Feature work branches off `develop` and merges back via pull request. Branch names carry the story ID: `feature/T-NNN-<slug>` (`ci/...` and `fix/...` prefixes keep working for their kinds of work). One story per branch. PR title: `T-NNN: <story title>`, with verification evidence in the body.
 - **Doc-only carve-out:** changes limited to `CLAUDE.md`, `README.md`, `PLAN.md`, `.docs/`, or other prose files may be committed directly to `develop`. Anything build-affecting always rides a branch + PR.
 - **`main` is reserved for release-candidate cuts.** Direct commits to `main` are forbidden — they bypass the RC build pipeline that fires on `push: branches: [main]` and would pollute the RC stream. Always integrate through PR.
 - **`release/rel_X.Y` branches** are cut from `main` when a version is ready to ship. Bug fixes for a released line target the relevant `release/rel_*` branch; forward-port vs backport is decided case-by-case.
@@ -190,8 +190,9 @@ When touching these files, prefer fixes that also resolve the relevant review it
 - **Status changes are doc-only commits to server `develop`**: every change to a story's front matter, every stub or ready text, every regenerated README. Run `node .docs/tools/release-overview.mjs` in the server repo before each one. When the server checkout is on another branch, commit through `../AstrOs.Server-develop` (`git worktree add ../AstrOs.Server-develop develop` in the server repo, created on first need). Jeff pushes `develop` from VS Code.
 - **This repo's branches** stay `feature/T-NNN-<slug>`, one story per branch, PR title `T-NNN: <title>`. A `both` story gets a branch with the same name in each repo. A branch here changes code, tests, `.docs/qa/` and `.docs/protocol.md`; it never edits a story's front matter or the server's generated READMEs and `PLAN.md`.
 - **Push `develop` before a story's PR.** A branch cut from `develop` carries every `develop` commit not yet on GitHub (`git log --oneline origin/develop..develop`). Before the PR opens, name them and ask Jeff to push `develop` first, or the PR's diff includes them.
+- **Flip `status:`** as the server's Workflow § Story status says: `in-progress` at branch cut, `in-review` with `pr:` at PR open, `done` after the merge.
 - **`done` only after the merge.** A story is `done` once Jeff has merged its PR (the first session that sees the merge flips it, on server `develop`) and its Verification runs green. A bench or droid check still owed after the merge goes in the server `PLAN.md`'s Open checks.
-- **Status lives in one place:** the server repo's `PLAN.md` (Status, Open checks, Log). This repo's `PLAN.md` is a title, the Work line, a firmware Status block and a Log. The repo is authoritative over agent memory.
+- **Status lives in the server repo's `PLAN.md`** (Status, Open checks, Log); this repo's `PLAN.md` carries only the firmware Status block and its Log. Both `PLAN.md` files are authoritative over agent memory: when they disagree with memory, `PLAN.md` wins.
 
 ### Session ritual
 
