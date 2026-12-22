@@ -1,7 +1,7 @@
 # OTA — Master Serial Receive QA
 
-Manual QA plan for the ESP firmware OTA receive path. Phases referenced match
-`.docs/plans/20260514-1941-firmware-ota-esp-master-serial-receive-design.md`.
+Manual QA plan for the ESP firmware OTA receive path. Its phases match the master
+serial-receive design (removed in T-057; `git log --diff-filter=D --oneline -- '*master-serial-receive-design*'` finds it).
 
 ## Phase 3 — Wire-up sink-to-/dev/null
 

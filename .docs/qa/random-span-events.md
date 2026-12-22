@@ -129,7 +129,7 @@ T-008 adds no bench cases either: nothing on the controller calls the table unti
   - `RAM left <bytes>` every 10 s (heap check)
 - Measuring (from the 2026-11-22 bench):
   - The controller keeps the last-loaded script in RAM, so switching to a different script moves `RAM left` by the size difference. Compare idle `RAM left` only between runs of the same script.
-  - The master hands each server command over 1 s after its last byte arrives (its serial read waits out a 1 s timeout; `PLAN.md` Backlog). Run and panic both carry that second (1.09 s measured from the HTTP call). Two commands sent within it arrive together.
+  - The master hands each server command over 1 s after its last byte arrives (its serial read waits out a 1 s timeout; AstrOs.Server `.docs/BACKLOG.md`, area "AstrOs.ESP (firmware repo)"). Run and panic both carry that second (1.09 s measured from the HTTP call). Two commands sent within it arrive together.
   - Driving run, panic and upload with `curl` and logging both consoles with host timestamps gives send-to-arrival times on one clock.
   - A padawan needs no hardware for log-level checks: a Maestro module configured on it with nothing attached keeps its channel state and logs every move the same way.
 

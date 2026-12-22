@@ -12,4 +12,4 @@ Can also be run standalone for debugging:
 python3 scripts/version_gen.py
 ```
 
-See `.docs/plans/20260411-0905-ci-pipeline-design.md` for the full versioning strategy.
+The resolution rules are in the docstring at the top of `scripts/version_gen.py`; the CI design behind them was removed in T-057 (`git log --diff-filter=D --oneline -- '*ci-pipeline-design*'` finds it).

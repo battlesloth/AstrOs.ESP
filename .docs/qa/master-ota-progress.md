@@ -4,7 +4,7 @@ Verifies the master emits `FW_PROGRESS` (`VERIFYING` → `FLASHING` → `REBOOTI
 for its own self-flash, under the sentinel MAC `00:00:00:00:00:00`, so the web
 UI renders the master row through the same stages as a padawan.
 
-Plan: `.docs/plans/20260530-1430-master-ota-progress.md`.
+Plan: removed in T-057; `git log --diff-filter=D --oneline -- '*master-ota-progress*'` finds it.
 Change is forwarder-only (`lib/OtaForwarder/src/OtaForwarder.cpp`).
 
 ## Preconditions

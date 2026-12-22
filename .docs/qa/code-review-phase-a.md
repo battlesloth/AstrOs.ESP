@@ -1,7 +1,7 @@
 # QA Test Plan — Code Review Phase A: Memory Leaks + Buffer Safety
 
 **Branch:** `fix/code-review-phase-a`
-**Plan:** `.docs/plans/20260412-1250-code-review-phase-a.md`
+**Plan:** removed in T-057; `git log --diff-filter=D --oneline -- '*code-review-phase-a*'` finds it
 **Related:** `.docs/code-review/code-review.md` (issues #1, #4, #6, #11, #12, #23, #28)
 
 ## Preconditions

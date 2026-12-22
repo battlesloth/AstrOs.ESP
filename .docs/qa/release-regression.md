@@ -66,7 +66,7 @@ Cases from the table above. Use the RC build unless a case reads a per-command l
 
 1. Loop one script that mixes scripted servo, GPIO and random spans, at least 100 runs, with both consoles captured. Use the same script throughout, because the last-loaded script stays in RAM.
 2. **Pass:** no reboot, no task-watchdog line, no `Stack HWM` warning, no queue-fail line. (`Hardware Queue Stack HWM` logs at INFO by design; it fails only if the value falls below 500.)
-3. **Pass:** idle `RAM left` falls by no more than 16 B per run (the known loss, `PLAN.md` Backlog).
+3. **Pass:** idle `RAM left` falls by no more than 16 B per run (the known loss, AstrOs.Server `.docs/BACKLOG.md`, area "AstrOs.ESP (firmware repo)").
 
 ### F. Rollback (last)
 
